@@ -11,8 +11,8 @@ pub use constants::{
     BPS_DENOMINATOR, CATEGORY_CONCERT, CATEGORY_CONFERENCE, CATEGORY_FESTIVAL, CATEGORY_FLIGHT,
     CATEGORY_OTHER, CATEGORY_SPORTS, MAX_BATCH_SIZE, MAX_CATEGORY_LEN, MAX_EVENT_METADATA_ENTRIES,
     MAX_EVENT_METADATA_KEY_LEN, MAX_EVENT_METADATA_VALUE_LEN, MAX_METADATA_URI_LEN, MAX_NAME_LEN,
-    MAX_OWNER_HISTORY, MAX_PAGE_SIZE, MAX_PERK_LEN, MAX_ROYALTY_SPLITS, MAX_TICKET_LABEL_LEN,
-    MAX_TIER_PERKS, MAX_TIER_ZONES, PAYMENT_TOKEN_CHANGE_DELAY_LEDGERS,
+    MAX_OFFERS_PER_TICKET, MAX_OWNER_HISTORY, MAX_PAGE_SIZE, MAX_PERK_LEN, MAX_ROYALTY_SPLITS,
+    MAX_TICKET_LABEL_LEN, MAX_TIER_PERKS, MAX_TIER_ZONES, PAYMENT_TOKEN_CHANGE_DELAY_LEDGERS,
     USED_TICKET_RETENTION_SECONDS,
 };
 use constants::{LEDGER_BUMP, LEDGER_THRESHOLD, MAX_COLLECTION_SYMBOL_LEN};
@@ -3134,6 +3134,9 @@ impl TicketingContract {
         if env.storage().persistent().has(&key) {
             return Err(Error::OfferAlreadyExists);
         }
+        if Self::offer_count_inner(&env, ticket_id) >= Self::max_offers_per_ticket_internal(&env) {
+            return Err(Error::TooManyOffers);
+        }
         let token_address = Self::payment_token_for_event(&env, &event)?;
 
         // --- effects: record the offer before taking its funds. ---
@@ -3146,6 +3149,7 @@ impl TicketingContract {
         env.storage()
             .persistent()
             .extend_ttl(&key, LEDGER_THRESHOLD, LEDGER_BUMP);
+        Self::set_offer_count(&env, ticket_id, Self::offer_count_inner(&env, ticket_id) + 1);
         Self::adjust_resale_funds(&env, &token_address, amount);
 
         // --- interactions ---
@@ -3211,6 +3215,11 @@ impl TicketingContract {
 
         // --- effects: settle state before any untrusted external call. ---
         env.storage().persistent().remove(&key);
+        Self::set_offer_count(
+            &env,
+            ticket_id,
+            Self::offer_count_inner(&env, ticket_id).saturating_sub(1),
+        );
         Self::adjust_resale_funds(&env, &offer.token, -offer.amount);
         Self::move_owner_balance(&env, ticket_id, &owner, &buyer);
         ticket.owner = buyer.clone();
@@ -3290,6 +3299,11 @@ impl TicketingContract {
 
         // --- effects, then refund. ---
         env.storage().persistent().remove(&key);
+        Self::set_offer_count(
+            &env,
+            ticket_id,
+            Self::offer_count_inner(&env, ticket_id).saturating_sub(1),
+        );
         Self::adjust_resale_funds(&env, &offer.token, -offer.amount);
         token::Client::new(&env, &offer.token).transfer(
             &env.current_contract_address(),
@@ -3317,6 +3331,37 @@ impl TicketingContract {
             .get(&DataKey::Offer(ticket_id, buyer))
             .ok_or(Error::OfferNotFound)?;
         Ok(offer)
+    }
+
+    /// Number of open offers currently escrowed on a ticket (issue #735).
+    pub fn offer_count(env: Env, ticket_id: u64) -> u32 {
+        Self::offer_count_inner(&env, ticket_id)
+    }
+
+    /// Sets the contract-wide maximum number of open offers per ticket (issue
+    /// #735). Bounds the persistent storage a single actor can create by
+    /// bidding on one ticket repeatedly. Only the admin may change it.
+    /// Existing offers above the new limit stay open, but no new offer is
+    /// accepted until the count drops below the limit.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::NotAdmin` for a non-admin and `Error::InvalidOfferLimit`
+    /// when `max` is zero.
+    pub fn set_max_offers_per_ticket(env: Env, admin: Address, max: u32) -> Result<(), Error> {
+        Self::extend_instance_ttl(&env);
+        Self::require_admin(&env, &admin)?;
+        if max == 0 {
+            return Err(Error::InvalidOfferLimit);
+        }
+        env.storage().instance().set(&DataKey::MaxOffersPerTicket, &max);
+        Ok(())
+    }
+
+    /// Maximum number of open offers allowed on a single ticket (issue #735).
+    /// Falls back to `MAX_OFFERS_PER_TICKET` when the admin has not set one.
+    pub fn max_offers_per_ticket(env: Env) -> u32 {
+        Self::max_offers_per_ticket_internal(&env)
     }
 
     /// Approves `operator` to move one ticket on the owner's behalf with
@@ -4014,6 +4059,35 @@ impl TicketingContract {
         env.storage()
             .instance()
             .set(&DataKey::OutstandingResaleFunds(token.clone()), &total);
+    }
+
+    /// Open offers currently recorded against a ticket (issue #735).
+    fn offer_count_inner(env: &Env, ticket_id: u64) -> u32 {
+        env.storage()
+            .persistent()
+            .get(&DataKey::OfferCount(ticket_id))
+            .unwrap_or(0)
+    }
+
+    /// Persists the open-offer count for a ticket (issue #735).
+    fn set_offer_count(env: &Env, ticket_id: u64, count: u32) {
+        let key = DataKey::OfferCount(ticket_id);
+        if count == 0 {
+            env.storage().persistent().remove(&key);
+        } else {
+            env.storage().persistent().set(&key, &count);
+            env.storage()
+                .persistent()
+                .extend_ttl(&key, LEDGER_THRESHOLD, LEDGER_BUMP);
+        }
+    }
+
+    /// Configured maximum open offers per ticket (issue #735).
+    fn max_offers_per_ticket_internal(env: &Env) -> u32 {
+        env.storage()
+            .instance()
+            .get(&DataKey::MaxOffersPerTicket)
+            .unwrap_or(MAX_OFFERS_PER_TICKET)
     }
 
     /// Platform fee owed on a primary sale of `price`, rounded down (issue #104, #427).

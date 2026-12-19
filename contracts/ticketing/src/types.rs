@@ -514,6 +514,12 @@ pub enum DataKey {
     /// Lets `event_sales_summary` walk the per-tier breakdown without a
     /// storage scan. Absent means no tier has issued yet.
     EventTiers(u64),
+    /// Contract-wide cap on open offers per ticket (issue #735). Absent means
+    /// the `MAX_OFFERS_PER_TICKET` default applies.
+    MaxOffersPerTicket,
+    /// Number of open offers currently escrowed on a ticket (issue #735).
+    /// Absent means zero.
+    OfferCount(u64),
 }
 
 // Keep the persistent encoding beside the public and stored ticket types.
