@@ -58,6 +58,8 @@ pub struct TicketCheckedIn {
     #[topic]
     pub ticket_id: u64,
     pub organizer: Address,
+    /// Zone or gate the ticket entered, or `None` for a zone-less check-in.
+    pub zone: Option<String>,
 }
 
 #[contractevent]

@@ -1998,6 +1998,7 @@ impl TicketingContract {
             TicketCheckedIn {
                 ticket_id,
                 organizer: organizer.clone(),
+                zone: None,
             }
             .publish(&env);
         }
@@ -3437,8 +3438,8 @@ impl TicketingContract {
         if ticket.status == TicketStatus::Resale {
             return Err(Error::ResaleListingActive);
         }
-        if let Some(zone) = zone {
-            Self::ensure_zone_allowed(env, ticket.event_id, &ticket.tier, &zone)?;
+        if let Some(ref zone) = zone {
+            Self::ensure_zone_allowed(env, ticket.event_id, &ticket.tier, zone)?;
         }
         Self::consume_use(env, ticket_id, &mut ticket);
         ticket.resale_price = 0;
@@ -3447,6 +3448,7 @@ impl TicketingContract {
         TicketCheckedIn {
             ticket_id,
             organizer: signer.clone(),
+            zone,
         }
         .publish(env);
         Ok(())
