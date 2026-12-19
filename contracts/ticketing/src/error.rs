@@ -355,4 +355,12 @@ pub enum Error {
     // ------------------------------------------------------------------
     /// The tier price increased between quote and purchase (issue #450).
     PriceChanged = 102,
+
+    // ------------------------------------------------------------------
+    // Offer limits
+    // ------------------------------------------------------------------
+    /// The ticket already has the maximum number of open offers (issue #735).
+    TooManyOffers = 103,
+    /// The configured maximum offers per ticket is zero or otherwise invalid.
+    InvalidOfferLimit = 104,
 }
