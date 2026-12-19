@@ -25,8 +25,8 @@ pub use events::{
     ListingDelisted, OfferAccepted, OfferCancelled, OfferMade, OrganizerApproved, OrganizerRevoked,
     PaymentTokenChanged, PaymentTokenProposed, PlatformFeeUpdated, PrimarySale,
     PurchaseThrottleUpdated, TicketCheckedIn, TicketIssued, TicketListed, TicketPassedOut,
-    TicketRefunded, TicketResold, TicketTransferred, TicketUsesChanged, TicketValidityChanged,
-    TierCapacitySet, TierPerksSet, TierPriceSet, TierZonesSet,
+    TicketRefunded, TicketResold, TicketRevoked, TicketTransferred, TicketUsesChanged,
+    TicketValidityChanged, TierCapacitySet, TierPerksSet, TierPriceSet, TierZonesSet,
 };
 pub use types::{
     Auction, Category, DataKey, Event, EventParams, GiftClaim, Offer, PendingPaymentToken,
@@ -2016,6 +2016,11 @@ impl TicketingContract {
         ticket.resale_price = 0;
         Self::remove_gift_claim(&env, ticket_id);
         Self::save_ticket(&env, ticket_id, &ticket);
+        TicketRevoked {
+            ticket_id,
+            organizer,
+        }
+        .publish(&env);
         Ok(())
     }
 
@@ -2154,6 +2159,11 @@ impl TicketingContract {
             Self::retire_ticket(&env, ticket.event_id);
             Self::remove_gift_claim(&env, ticket_id);
             Self::save_ticket(&env, ticket_id, &ticket);
+            TicketRevoked {
+                ticket_id,
+                organizer: organizer.clone(),
+            }
+            .publish(&env);
         }
         Ok(())
     }
