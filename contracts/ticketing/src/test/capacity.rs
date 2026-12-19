@@ -93,6 +93,22 @@ fn capacity_cannot_be_set_below_tickets_already_issued() {
 }
 
 #[test]
+fn set_event_capacity_rejects_a_cap_below_the_number_of_tickets_issued() {
+    let (env, client, _token, _token_asset, _admin, organizer) = setup();
+    make_event(&env, &client, &organizer, 1);
+    let owner = Address::generate(&env);
+    for _ in 0..10 {
+        issue_sample_ticket(&env, &client, &organizer, 1, &owner, 1_000);
+    }
+
+    assert_eq!(
+        client.try_set_event_capacity(&organizer, &1, &Some(5u64)),
+        Err(Ok(Error::InvalidCapacity))
+    );
+    assert_eq!(client.get_event(&1).tickets_issued, 10);
+}
+
+#[test]
 fn zero_capacity_is_rejected() {
     let (env, client, _token, _token_asset, _admin, organizer) = setup();
     make_event(&env, &client, &organizer, 1);
