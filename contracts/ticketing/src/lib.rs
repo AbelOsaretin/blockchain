@@ -1967,34 +1967,29 @@ impl TicketingContract {
         Self::extend_instance_ttl(&env);
         organizer.require_auth();
         Self::require_not_paused(&env)?;
-        if ticket_ids.is_empty() {
-            return Err(Error::EmptyBatch);
-        }
-        if ticket_ids.len() > MAX_BATCH_SIZE {
-            return Err(Error::BatchTooLarge);
-        }
-        Self::ensure_no_duplicate_ids(&env, &ticket_ids)?;
-        for ticket_id in ticket_ids.iter() {
-            let mut ticket = Self::get_ticket_inner(&env, ticket_id)?;
-            let event = Self::require_check_in_authority(&env, ticket.event_id, &organizer)?;
-            Self::ensure_check_in_window(&env, &event)?;
-            Self::ensure_not_expired(&env, &event)?;
-            Self::ensure_ticket_validity(&env, ticket_id)?;
-            Self::require_not_terminal(&ticket)?;
-            if ticket.status == TicketStatus::Resale {
-                return Err(Error::ResaleListingActive);
-            }
-            Self::consume_use(&env, ticket_id, &mut ticket);
-            ticket.resale_price = 0;
-            Self::remove_gift_claim(&env, ticket_id);
-            Self::save_ticket(&env, ticket_id, &ticket);
-            TicketCheckedIn {
-                ticket_id,
-                organizer: organizer.clone(),
-            }
-            .publish(&env);
-        }
-        Ok(())
+        Self::do_check_in_batch(&env, &organizer, &ticket_ids, None)
+    }
+
+    /// Zone-aware variant of `check_in_batch` (issue #734). Checks every
+    /// ticket in the batch in at the given zone or gate, validating zone
+    /// access for each one. Bounded by `MAX_BATCH_SIZE` and atomic.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::EmptyBatch` for an empty list, `Error::BatchTooLarge`
+    /// above `MAX_BATCH_SIZE`, `Error::ZoneNotAllowed` when any ticket's tier
+    /// is restricted to other zones, and the same per-ticket errors as
+    /// `check_in_batch`.
+    pub fn check_in_batch_at_zone(
+        env: Env,
+        signer: Address,
+        ticket_ids: Vec<u64>,
+        zone: String,
+    ) -> Result<(), Error> {
+        Self::extend_instance_ttl(&env);
+        signer.require_auth();
+        Self::require_not_paused(&env)?;
+        Self::do_check_in_batch(&env, &signer, &ticket_ids, Some(zone))
     }
 
     /// Fraud prevention: organizer voids a ticket (chargeback, counterfeit
@@ -3523,6 +3518,47 @@ impl TicketingContract {
             organizer: signer.clone(),
         }
         .publish(env);
+        Ok(())
+    }
+
+    /// Shared body of `check_in_batch` / `check_in_batch_at_zone`. Callers have
+    /// already required `signer`'s auth and the pause check.
+    fn do_check_in_batch(
+        env: &Env,
+        signer: &Address,
+        ticket_ids: &Vec<u64>,
+        zone: Option<String>,
+    ) -> Result<(), Error> {
+        if ticket_ids.is_empty() {
+            return Err(Error::EmptyBatch);
+        }
+        if ticket_ids.len() > MAX_BATCH_SIZE {
+            return Err(Error::BatchTooLarge);
+        }
+        Self::ensure_no_duplicate_ids(env, ticket_ids)?;
+        for ticket_id in ticket_ids.iter() {
+            let mut ticket = Self::get_ticket_inner(env, ticket_id)?;
+            let event = Self::require_check_in_authority(env, ticket.event_id, signer)?;
+            Self::ensure_check_in_window(env, &event)?;
+            Self::ensure_not_expired(env, &event)?;
+            Self::ensure_ticket_validity(env, ticket_id)?;
+            Self::require_not_terminal(&ticket)?;
+            if ticket.status == TicketStatus::Resale {
+                return Err(Error::ResaleListingActive);
+            }
+            if let Some(zone) = &zone {
+                Self::ensure_zone_allowed(env, ticket.event_id, &ticket.tier, zone)?;
+            }
+            Self::consume_use(env, ticket_id, &mut ticket);
+            ticket.resale_price = 0;
+            Self::remove_gift_claim(env, ticket_id);
+            Self::save_ticket(env, ticket_id, &ticket);
+            TicketCheckedIn {
+                ticket_id,
+                organizer: signer.clone(),
+            }
+            .publish(env);
+        }
         Ok(())
     }
 
