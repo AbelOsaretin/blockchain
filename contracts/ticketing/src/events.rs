@@ -297,6 +297,21 @@ pub struct EventConfigChanged {
 
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
+/// Emitted when an organizer changes one tier setting (issue #740). `field`
+/// names the setting that changed, e.g. `price` or `capacity`, so indexers
+/// can track tier changes without re-reading the tier config.
+pub struct TierConfigChanged {
+    /// Event whose tier setting changed (topic).
+    #[topic]
+    pub event_id: u64,
+    /// Tier label whose setting changed.
+    pub tier: String,
+    /// Setting that changed, e.g. `price` or `metadata_uri`.
+    pub field: Symbol,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
 /// Emitted when a gift claim is created for a ticket (issue #325).
 /// Emitted by `create_gift_claim` after the claim is saved (issue #325).
 pub struct GiftClaimCreated {

@@ -26,7 +26,7 @@ pub use events::{
     PaymentTokenChanged, PaymentTokenProposed, PlatformFeeUpdated, PrimarySale,
     PurchaseThrottleUpdated, TicketCheckedIn, TicketIssued, TicketListed, TicketPassedOut,
     TicketRefunded, TicketResold, TicketTransferred, TicketUsesChanged, TicketValidityChanged,
-    TierCapacitySet, TierPerksSet, TierPriceSet, TierZonesSet,
+    TierCapacitySet, TierConfigChanged, TierPerksSet, TierPriceSet, TierZonesSet,
 };
 pub use types::{
     Auction, Category, DataKey, Event, EventParams, GiftClaim, Offer, PendingPaymentToken,
@@ -913,6 +913,8 @@ impl TicketingContract {
         env.storage()
             .persistent()
             .extend_ttl(&key, LEDGER_THRESHOLD, LEDGER_BUMP);
+        // Issue #740: indexers track tier config changes uniformly.
+        Self::publish_tier_config_changed(&env, event_id, &tier, "price");
         // Issue #514: price changes must be auditable, so publish each one.
         TierPriceSet {
             event_id,
@@ -963,6 +965,8 @@ impl TicketingContract {
             }
             None => env.storage().persistent().remove(&key),
         }
+        // Issue #740: indexers track tier config changes uniformly.
+        Self::publish_tier_config_changed(&env, event_id, &tier, "capacity");
         // Issue #515: publish every capacity change, including removal (`cap: None`).
         TierCapacitySet {
             event_id,
@@ -1589,6 +1593,8 @@ impl TicketingContract {
                 .persistent()
                 .extend_ttl(&key, LEDGER_THRESHOLD, LEDGER_BUMP);
         }
+        // Issue #740: indexers track tier config changes uniformly.
+        Self::publish_tier_config_changed(&env, event_id, &tier, "zones");
         // Issue #515: publish every zone change, including a cleared list.
         TierZonesSet {
             event_id,
@@ -1641,6 +1647,8 @@ impl TicketingContract {
                 .persistent()
                 .extend_ttl(&key, LEDGER_THRESHOLD, LEDGER_BUMP);
         }
+        // Issue #740: indexers track tier config changes uniformly.
+        Self::publish_tier_config_changed(&env, event_id, &tier, "perks");
         // Issue #515: publish every perk change, including a cleared list.
         TierPerksSet {
             event_id,
@@ -1681,7 +1689,7 @@ impl TicketingContract {
         organizer.require_auth();
         Self::require_organizer(&env, event_id, &organizer)?;
         Self::validate_label(&tier, MAX_TICKET_LABEL_LEN)?;
-        let key = DataKey::TierMetadataUri(event_id, tier);
+        let key = DataKey::TierMetadataUri(event_id, tier.clone());
         match uri {
             Some(uri) => {
                 Self::validate_label(&uri, MAX_METADATA_URI_LEN)?;
@@ -1692,6 +1700,8 @@ impl TicketingContract {
             }
             None => env.storage().persistent().remove(&key),
         }
+        // Issue #740: indexers track tier config changes uniformly.
+        Self::publish_tier_config_changed(&env, event_id, &tier, "metadata_uri");
         Ok(())
     }
 
@@ -3517,6 +3527,16 @@ impl TicketingContract {
     fn publish_config_changed(env: &Env, event_id: u64, field: &str) {
         EventConfigChanged {
             event_id,
+            field: Symbol::new(env, field),
+        }
+        .publish(env);
+    }
+
+    /// Publishes `TierConfigChanged` for one tier setting (issue #740).
+    fn publish_tier_config_changed(env: &Env, event_id: u64, tier: &String, field: &str) {
+        TierConfigChanged {
+            event_id,
+            tier: tier.clone(),
             field: Symbol::new(env, field),
         }
         .publish(env);
