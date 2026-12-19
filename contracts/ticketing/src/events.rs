@@ -62,6 +62,20 @@ pub struct TicketCheckedIn {
 
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
+/// Emitted when an owner approves an operator to move a ticket (issue #741).
+/// SEP-50 specifies this event for standard compliance.
+pub struct Approval {
+    /// Ticket owner who granted the approval (topic).
+    #[topic]
+    pub owner: Address,
+    /// Operator approved to move the ticket.
+    pub operator: Address,
+    /// Ticket the approval applies to.
+    pub ticket_id: u64,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
 /// Emitted when the admin adds an organizer to the event-creation allowlist.
 pub struct OrganizerApproved {
     #[topic]

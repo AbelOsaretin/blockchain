@@ -19,7 +19,7 @@ use constants::{LEDGER_BUMP, LEDGER_THRESHOLD, MAX_COLLECTION_SYMBOL_LEN};
 pub use error::Error;
 pub use events::{
     AdminProposed, AdminTransferred, AllowlistMembersAdded, AllowlistMembersRemoved,
-    AuctionSettled, AuctionStarted, BidPlaced, CheckInSignerAdded, CheckInSignerRemoved,
+    Approval, AuctionSettled, AuctionStarted, BidPlaced, CheckInSignerAdded, CheckInSignerRemoved,
     ContractInitialized, ContractPaused, ContractUnpaused, ContractUpgraded, EventCancelled,
     EventConfigChanged, EventCreated, GiftClaimCreated, GiftClaimed, ListingCancelled,
     ListingDelisted, OfferAccepted, OfferCancelled, OfferMade, OrganizerApproved, OrganizerRevoked,
@@ -3350,6 +3350,13 @@ impl TicketingContract {
         env.storage()
             .persistent()
             .extend_ttl(&key, LEDGER_THRESHOLD, LEDGER_BUMP);
+        // Issue #741: SEP-50 specifies an Approval event for operator approvals.
+        Approval {
+            owner,
+            operator,
+            ticket_id,
+        }
+        .publish(&env);
         Ok(())
     }
 
