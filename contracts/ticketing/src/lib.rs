@@ -1290,7 +1290,7 @@ impl TicketingContract {
         if from == to {
             return Err(Error::SelfTransfer);
         }
-        Self::ensure_no_duplicate_ids(&env, &ticket_ids)?;
+        Self::ensure_no_duplicate_ids(&ticket_ids)?;
         for ticket_id in ticket_ids.iter() {
             let mut ticket = Self::get_ticket_inner(&env, ticket_id)?;
             if ticket.owner != from {
@@ -1970,7 +1970,7 @@ impl TicketingContract {
         if ticket_ids.len() > MAX_BATCH_SIZE {
             return Err(Error::BatchTooLarge);
         }
-        Self::ensure_no_duplicate_ids(&env, &ticket_ids)?;
+        Self::ensure_no_duplicate_ids(&ticket_ids)?;
         for ticket_id in ticket_ids.iter() {
             let mut ticket = Self::get_ticket_inner(&env, ticket_id)?;
             let event = Self::require_check_in_authority(&env, ticket.event_id, &organizer)?;
@@ -2146,7 +2146,7 @@ impl TicketingContract {
         if ticket_ids.len() > MAX_BATCH_SIZE {
             return Err(Error::BatchTooLarge);
         }
-        Self::ensure_no_duplicate_ids(&env, &ticket_ids)?;
+        Self::ensure_no_duplicate_ids(&ticket_ids)?;
         for ticket_id in ticket_ids.iter() {
             let mut ticket = Self::get_ticket_inner(&env, ticket_id)?;
             Self::require_organizer(&env, ticket.event_id, &organizer)?;
@@ -3730,13 +3730,15 @@ impl TicketingContract {
     /// Rejects a batch that names the same ticket id twice (issue #510). Without
     /// this check the second occurrence sees the state the first one left behind
     /// and fails with a misleading `NotOwner`, `AlreadyUsed` or `Revoked`.
-    fn ensure_no_duplicate_ids(env: &Env, ticket_ids: &Vec<u64>) -> Result<(), Error> {
-        let mut seen: Map<u64, bool> = Map::new(env);
-        for ticket_id in ticket_ids.iter() {
-            if seen.contains_key(ticket_id) {
-                return Err(Error::DuplicateTicketInBatch);
+    /// Batches are capped at `MAX_BATCH_SIZE` (35), so a nested scan avoids the
+    /// host-managed `Map` bookkeeping (issue #745).
+    fn ensure_no_duplicate_ids(ticket_ids: &Vec<u64>) -> Result<(), Error> {
+        for i in 0..ticket_ids.len() {
+            for j in (i + 1)..ticket_ids.len() {
+                if ticket_ids.get(i) == ticket_ids.get(j) {
+                    return Err(Error::DuplicateTicketInBatch);
+                }
             }
-            seen.set(ticket_id, true);
         }
         Ok(())
     }
