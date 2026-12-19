@@ -1060,6 +1060,8 @@ impl TicketingContract {
             return Err(Error::PriceChanged);
         }
         Self::reserve_tier_capacity(&env, event_id, &tier, 1)?;
+        let token_address = Self::payment_token_for_event(&env, &event)?;
+        let token_client = token::Client::new(&env, &token_address);
         // The platform fee goes to the admin straight from the buyer. The
         // organizer's share is what escrow holds or the organizer receives, so
         // the escrow total still matches the proceeds owed to the organizer (issue #104).
@@ -1075,7 +1077,6 @@ impl TicketingContract {
         }
         if proceeds > 0 {
             if event.escrow_enabled {
-                let token_address = Self::payment_token_for_event(&env, &event)?;
                 token_client.transfer(&buyer, env.current_contract_address(), &proceeds);
                 event.escrow_balance += proceeds;
                 let current_escrow = env
@@ -4764,10 +4765,14 @@ impl TicketingContract {
         Ok(())
     }
 
-    pub fn is_on_allowlist(env: Env, event_id: u64, member: Address) -> bool {
+    fn has_allowlist_member(env: &Env, event_id: u64, member: &Address) -> bool {
         env.storage()
             .persistent()
-            .has(&DataKey::AllowlistMember(event_id, member))
+            .has(&DataKey::AllowlistMember(event_id, member.clone()))
+    }
+
+    pub fn is_on_allowlist(env: Env, event_id: u64, member: Address) -> bool {
+        Self::has_allowlist_member(&env, event_id, &member)
     }
 
     fn enforce_presale_rules(
@@ -4783,14 +4788,8 @@ impl TicketingContract {
             // Issue #451: enforce the allowlist whenever now < presale_ends,
             // not just during the presale window. This ensures non-allowlisted
             // buyers cannot purchase before the presale opens.
-            if now < presale_ends {
-                let on_allowlist = env
-                    .storage()
-                    .persistent()
-                    .has(&DataKey::AllowlistMember(event_id, buyer.clone()));
-                if !on_allowlist {
-                    return Err(Error::NotOnAllowlist);
-                }
+            if now < presale_ends && !Self::has_allowlist_member(env, event_id, buyer) {
+                return Err(Error::NotOnAllowlist);
             }
         }
         Ok(())
