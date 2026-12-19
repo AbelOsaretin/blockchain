@@ -4161,6 +4161,14 @@ impl TicketingContract {
     }
 
     fn record_purchase(env: &Env, buyer: &Address) {
+        let spacing: u32 = env
+            .storage()
+            .instance()
+            .get(&DataKey::MinPurchaseSpacing)
+            .unwrap_or(0);
+        if spacing == 0 {
+            return;
+        }
         let key = DataKey::LastPurchaseLedger(buyer.clone());
         let current = env.ledger().sequence();
         env.storage().persistent().set(&key, &current);
