@@ -42,17 +42,42 @@ pub struct TicketingContract;
 
 #[contractimpl]
 impl TicketingContract {
+    /// Runs at deploy time and seeds admin/payment-token in the same ledger
+    /// as the deployment, closing the front-running window between deploy and a
+    /// separate `initialize` call (issue #752). `initialize` remains available
+    /// for contract upgrades where the constructor does not re-run.
+    ///
+    /// # Deployment procedure
+    ///
+    /// Deploy with constructor args so initialization is atomic with deployment:
+    ///
+    /// ```text
+    /// stellar contract deploy     ///   --wasm target/wasm32v1-none/release/stellar_tickets_ticketing.wasm     ///   --source-account ADMIN     ///   --     ///   --admin ADMIN_ADDRESS     ///   --payment_token TOKEN_ADDRESS
+    /// ```
+    ///
+    /// When deploying via SDK/scripts, call `__constructor` with the admin and
+    /// payment token in the same transaction as the deploy. Never leave a
+    /// deployed-but-uninitialized contract on-chain.
+    pub fn __constructor(env: Env, admin: Address, payment_token: Address) -> Result<(), Error> {
+        Self::do_initialize(&env, &admin, &payment_token)?;
+        Ok(())
+    }
+
     pub fn initialize(env: Env, admin: Address, payment_token: Address) -> Result<(), Error> {
+        Self::do_initialize(&env, &admin, &payment_token)
+    }
+
+    fn do_initialize(env: &Env, admin: &Address, payment_token: &Address) -> Result<(), Error> {
         if env.storage().instance().has(&DataKey::Admin) {
             return Err(Error::AlreadyInitialized);
         }
         admin.require_auth();
 
-        let decimals = Self::ensure_token_contract(&env, &payment_token)?;
-        env.storage().instance().set(&DataKey::Admin, &admin);
+        let decimals = Self::ensure_token_contract(env, payment_token)?;
+        env.storage().instance().set(&DataKey::Admin, admin);
         env.storage()
             .instance()
-            .set(&DataKey::PaymentToken, &payment_token);
+            .set(&DataKey::PaymentToken, payment_token);
         env.storage()
             .instance()
             .set(&DataKey::TokenDecimals, &decimals);
@@ -61,10 +86,10 @@ impl TicketingContract {
             .instance()
             .extend_ttl(LEDGER_THRESHOLD, LEDGER_BUMP);
         ContractInitialized {
-            admin,
-            payment_token,
+            admin: admin.clone(),
+            payment_token: payment_token.clone(),
         }
-        .publish(&env);
+        .publish(env);
         Ok(())
     }
 
