@@ -1065,6 +1065,32 @@ impl TicketingContract {
         // the escrow total still matches the proceeds owed to the organizer (issue #104).
         let fee = Self::platform_fee_on(&env, price)?;
         let proceeds = price - fee;
+        if fee > 0 {
+            let admin: Address = env
+                .storage()
+                .instance()
+                .get(&DataKey::Admin)
+                .ok_or(Error::NotInitialized)?;
+            token_client.transfer(&buyer, &admin, &fee);
+        }
+        if proceeds > 0 {
+            if event.escrow_enabled {
+                let token_address = Self::payment_token_for_event(&env, &event)?;
+                token_client.transfer(&buyer, env.current_contract_address(), &proceeds);
+                event.escrow_balance += proceeds;
+                let current_escrow = env
+                    .storage()
+                    .instance()
+                    .get::<_, i128>(&DataKey::OutstandingEscrow(token_address.clone()))
+                    .unwrap_or(0);
+                env.storage().instance().set(
+                    &DataKey::OutstandingEscrow(token_address),
+                    &(current_escrow + proceeds),
+                );
+            } else {
+                token_client.transfer(&buyer, &event.organizer, &proceeds);
+            }
+        }
         // --- effects: settle state before any untrusted external call (issue #753). ---
         // Issue #507: a primary-sale ticket takes its tier's default metadata
         // URI, so it resolves through `token_uri` like an issued ticket does.
@@ -1331,7 +1357,7 @@ impl TicketingContract {
         if from == to {
             return Err(Error::SelfTransfer);
         }
-        Self::ensure_no_duplicate_ids(&env, &ticket_ids)?;
+        Self::ensure_no_duplicate_ids(&ticket_ids)?;
         for ticket_id in ticket_ids.iter() {
             let mut ticket = Self::get_ticket_inner(&env, ticket_id)?;
             if ticket.owner != from {
@@ -2011,7 +2037,7 @@ impl TicketingContract {
         if ticket_ids.len() > MAX_BATCH_SIZE {
             return Err(Error::BatchTooLarge);
         }
-        Self::ensure_no_duplicate_ids(&env, &ticket_ids)?;
+        Self::ensure_no_duplicate_ids(&ticket_ids)?;
         for ticket_id in ticket_ids.iter() {
             let mut ticket = Self::get_ticket_inner(&env, ticket_id)?;
             let event = Self::require_check_in_authority(&env, ticket.event_id, &organizer)?;
@@ -2192,7 +2218,7 @@ impl TicketingContract {
         if ticket_ids.len() > MAX_BATCH_SIZE {
             return Err(Error::BatchTooLarge);
         }
-        Self::ensure_no_duplicate_ids(&env, &ticket_ids)?;
+        Self::ensure_no_duplicate_ids(&ticket_ids)?;
         for ticket_id in ticket_ids.iter() {
             let mut ticket = Self::get_ticket_inner(&env, ticket_id)?;
             Self::require_organizer(&env, ticket.event_id, &organizer)?;
@@ -3786,13 +3812,15 @@ impl TicketingContract {
     /// Rejects a batch that names the same ticket id twice (issue #510). Without
     /// this check the second occurrence sees the state the first one left behind
     /// and fails with a misleading `NotOwner`, `AlreadyUsed` or `Revoked`.
-    fn ensure_no_duplicate_ids(env: &Env, ticket_ids: &Vec<u64>) -> Result<(), Error> {
-        let mut seen: Map<u64, bool> = Map::new(env);
-        for ticket_id in ticket_ids.iter() {
-            if seen.contains_key(ticket_id) {
-                return Err(Error::DuplicateTicketInBatch);
+    /// Batches are capped at `MAX_BATCH_SIZE` (35), so a nested scan avoids the
+    /// host-managed `Map` bookkeeping (issue #745).
+    fn ensure_no_duplicate_ids(ticket_ids: &Vec<u64>) -> Result<(), Error> {
+        for i in 0..ticket_ids.len() {
+            for j in (i + 1)..ticket_ids.len() {
+                if ticket_ids.get(i) == ticket_ids.get(j) {
+                    return Err(Error::DuplicateTicketInBatch);
+                }
             }
-            seen.set(ticket_id, true);
         }
         Ok(())
     }
@@ -4218,6 +4246,14 @@ impl TicketingContract {
     }
 
     fn record_purchase(env: &Env, buyer: &Address) {
+        let spacing: u32 = env
+            .storage()
+            .instance()
+            .get(&DataKey::MinPurchaseSpacing)
+            .unwrap_or(0);
+        if spacing == 0 {
+            return;
+        }
         let key = DataKey::LastPurchaseLedger(buyer.clone());
         let current = env.ledger().sequence();
         env.storage().persistent().set(&key, &current);
