@@ -3568,6 +3568,16 @@ impl TicketingContract {
         .publish(env);
     }
 
+    /// Verifies `organizer` is the event's organizer (issue #754).
+    ///
+    /// Call-site invariants, verified across every organizer-level entry point:
+    /// 1. `organizer.require_auth()` runs before this check so the address is
+    ///    authenticated before it is compared.
+    /// 2. Ticket-scoped functions pass `ticket.event_id` (from the stored
+    ///    ticket), never a caller-supplied `event_id`, so a caller cannot
+    ///    target a different event's organizer.
+    /// 3. All state modifications in the calling function happen after this
+    ///    check returns, so an unauthorized caller cannot mutate anything.
     fn require_organizer(env: &Env, event_id: u64, organizer: &Address) -> Result<Event, Error> {
         let event = Self::get_event_inner(env, event_id)?;
         if event.organizer != *organizer {
