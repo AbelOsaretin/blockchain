@@ -60,6 +60,7 @@ mod resale;
 mod resale_multiplier;
 mod royalty_splits;
 mod sale_window;
+mod sales_summary;
 mod scanner;
 mod self_transfer;
 mod sep50;

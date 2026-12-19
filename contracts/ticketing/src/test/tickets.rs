@@ -1189,6 +1189,122 @@ fn revoke_batch_revokes_all_tickets() {
 }
 
 #[test]
+fn batch_refund_refunds_and_revokes_every_ticket() {
+    let (env, client, token, token_asset, _admin, organizer) = setup();
+    make_event(&env, &client, &organizer, 1);
+    let buyer = Address::generate(&env);
+    token_asset.mint(&buyer, &10_000i128);
+    client.set_tier_price(&organizer, &1, &String::from_str(&env, "GA"), &2_000i128);
+    let t1 = client.purchase_primary(
+        &buyer,
+        &1,
+        &String::from_str(&env, "GA"),
+        &String::from_str(&env, "1"),
+        &2_000i128,
+    );
+    let t2 = client.purchase_primary(
+        &buyer,
+        &1,
+        &String::from_str(&env, "GA"),
+        &String::from_str(&env, "2"),
+        &2_000i128,
+    );
+    assert_eq!(token.balance(&buyer), 6_000);
+
+    let mut batch = Vec::new(&env);
+    batch.push_back(t1);
+    batch.push_back(t2);
+    token_asset.mint(&organizer, &4_000i128);
+    client.batch_refund(&organizer, &batch);
+
+    assert_eq!(token.balance(&buyer), 10_000);
+    assert_eq!(client.get_ticket(&t1).status, TicketStatus::Revoked);
+    assert_eq!(client.get_ticket(&t2).status, TicketStatus::Revoked);
+}
+
+#[test]
+fn batch_refund_rejects_an_empty_batch() {
+    let (env, client, _token, _token_asset, _admin, organizer) = setup();
+    make_event(&env, &client, &organizer, 1);
+    let batch = Vec::new(&env);
+    assert_eq!(
+        client.try_batch_refund(&organizer, &batch),
+        Err(Ok(Error::EmptyBatch))
+    );
+}
+
+#[test]
+fn batch_refund_rejects_a_batch_above_max_batch_size() {
+    let (env, client, _token, _token_asset, _admin, organizer) = setup();
+    make_event(&env, &client, &organizer, 1);
+    let buyer = Address::generate(&env);
+    let mut batch = Vec::new(&env);
+    for id in 1..=(MAX_BATCH_SIZE as u64 + 1) {
+        batch.push_back(id);
+    }
+    assert_eq!(
+        client.try_batch_refund(&organizer, &batch),
+        Err(Ok(Error::BatchTooLarge))
+    );
+}
+
+#[test]
+fn batch_refund_rejects_a_duplicate_ticket_id() {
+    let (env, client, token, token_asset, _admin, organizer) = setup();
+    make_event(&env, &client, &organizer, 1);
+    let buyer = Address::generate(&env);
+    token_asset.mint(&buyer, &10_000i128);
+    client.set_tier_price(&organizer, &1, &String::from_str(&env, "GA"), &1_000i128);
+    let ticket_id = client.purchase_primary(
+        &buyer,
+        &1,
+        &String::from_str(&env, "GA"),
+        &String::from_str(&env, "1"),
+        &1_000i128,
+    );
+    let mut batch = Vec::new(&env);
+    batch.push_back(ticket_id);
+    batch.push_back(ticket_id);
+    assert_eq!(
+        client.try_batch_refund(&organizer, &batch),
+        Err(Ok(Error::DuplicateTicketInBatch))
+    );
+}
+
+#[test]
+fn batch_refund_rolls_back_when_a_later_ticket_is_already_revoked() {
+    let (env, client, token, token_asset, _admin, organizer) = setup();
+    make_event(&env, &client, &organizer, 1);
+    let buyer = Address::generate(&env);
+    token_asset.mint(&buyer, &10_000i128);
+    client.set_tier_price(&organizer, &1, &String::from_str(&env, "GA"), &1_000i128);
+    let t1 = client.purchase_primary(
+        &buyer,
+        &1,
+        &String::from_str(&env, "GA"),
+        &String::from_str(&env, "1"),
+        &1_000i128,
+    );
+    let t2 = client.purchase_primary(
+        &buyer,
+        &1,
+        &String::from_str(&env, "GA"),
+        &String::from_str(&env, "2"),
+        &1_000i128,
+    );
+    client.revoke_ticket(&organizer, &t2);
+
+    let mut batch = Vec::new(&env);
+    batch.push_back(t1);
+    batch.push_back(t2);
+    let before = token.balance(&buyer);
+    let result = client.try_batch_refund(&organizer, &batch);
+    assert_eq!(result, Err(Ok(Error::Revoked)));
+    assert_eq!(token.balance(&buyer), before);
+    assert_eq!(client.get_ticket(&t1).status, TicketStatus::Valid);
+}
+
+#[test]
 fn verify_tickets_returns_all_tickets() {
     let (env, client, _token, _token_asset, _admin, organizer) = setup();
     make_event(&env, &client, &organizer, 1);

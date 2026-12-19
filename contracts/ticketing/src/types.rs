@@ -286,6 +286,32 @@ pub struct Offer {
     pub token: Address,
 }
 
+/// Per-tier slice of an event's sales summary (issue #733).
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TierSalesSummary {
+    /// Tier name, e.g. "VIP" or "GA".
+    pub tier: String,
+    /// Lifetime tickets issued in the tier.
+    pub issued: u64,
+    /// Optional issuance cap for the tier, `None` when uncapped.
+    pub capacity: Option<u64>,
+}
+
+/// Aggregated live sales data for an event (issue #733).
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EventSalesSummary {
+    /// Lifetime tickets sold (`Event.tickets_issued`).
+    pub tickets_sold: u64,
+    /// Cumulative primary-sale revenue in the event's payment token.
+    pub revenue: i128,
+    /// Tickets still active (`tickets_sold` minus refunds and revocations).
+    pub active_supply: u64,
+    /// Breakdown of every tier that has issued tickets.
+    pub tiers: Vec<TierSalesSummary>,
+}
+
 /// A payment token change that has been proposed but not yet applied.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -479,7 +505,21 @@ pub enum DataKey {
     /// Instance storage, so it shares the contract's TTL.
     CollectionName,
     /// Collection symbol returned by SEP-50 `symbol`, set by the admin (issue #505).
+    /// Instance storage, so it shares the contract's TTL.
     CollectionSymbol,
+    /// Cumulative primary-sale revenue for an event (issue #733). Sum of
+    /// `original_price` at mint time. Absent means zero.
+    EventRevenue(u64),
+    /// Names of the tiers that have issued tickets for an event (issue #733).
+    /// Lets `event_sales_summary` walk the per-tier breakdown without a
+    /// storage scan. Absent means no tier has issued yet.
+    EventTiers(u64),
+    /// Contract-wide cap on open offers per ticket (issue #735). Absent means
+    /// the `MAX_OFFERS_PER_TICKET` default applies.
+    MaxOffersPerTicket,
+    /// Number of open offers currently escrowed on a ticket (issue #735).
+    /// Absent means zero.
+    OfferCount(u64),
 }
 
 // Keep the persistent encoding beside the public and stored ticket types.

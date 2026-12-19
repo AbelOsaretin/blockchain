@@ -177,3 +177,98 @@ fn rejected_tier_zones_publish_nothing() {
     );
     assert_eq!(count_tier_zones_set(&env, &client, zones(&env, &[""])), 0);
 }
+
+#[test]
+fn check_in_batch_at_zone_checks_in_the_whole_batch() {
+    let (env, client, _token, _asset, _admin, organizer) = setup();
+    make_event(&env, &client, &organizer, 1);
+    let owner = Address::generate(&env);
+    let t1 = client.issue_ticket(
+        &organizer,
+        &1,
+        &owner,
+        &s(&env, "VIP"),
+        &s(&env, "A1"),
+        &1_000,
+    );
+    let t2 = client.issue_ticket(
+        &organizer,
+        &1,
+        &owner,
+        &s(&env, "VIP"),
+        &s(&env, "A2"),
+        &1_000,
+    );
+    client.set_tier_zones(
+        &organizer,
+        &1,
+        &s(&env, "VIP"),
+        &zones(&env, &["vip-lounge", "floor"]),
+    );
+
+    let mut batch = Vec::new(&env);
+    batch.push_back(t1);
+    batch.push_back(t2);
+    client.check_in_batch_at_zone(&organizer, &batch, &s(&env, "floor"));
+
+    assert_eq!(client.get_ticket(&t1).status, TicketStatus::Used);
+    assert_eq!(client.get_ticket(&t2).status, TicketStatus::Used);
+}
+
+#[test]
+fn check_in_batch_at_zone_rejects_a_ticket_outside_its_zone() {
+    let (env, client, _token, _asset, _admin, organizer) = setup();
+    make_event(&env, &client, &organizer, 1);
+    let owner = Address::generate(&env);
+    let t1 = client.issue_ticket(
+        &organizer,
+        &1,
+        &owner,
+        &s(&env, "VIP"),
+        &s(&env, "A1"),
+        &1_000,
+    );
+    let t2 = client.issue_ticket(
+        &organizer,
+        &1,
+        &owner,
+        &s(&env, "GA"),
+        &s(&env, "A2"),
+        &1_000,
+    );
+    client.set_tier_zones(
+        &organizer,
+        &1,
+        &s(&env, "VIP"),
+        &zones(&env, &["vip-lounge"]),
+    );
+
+    let mut batch = Vec::new(&env);
+    batch.push_back(t1);
+    batch.push_back(t2);
+    let result = client.try_check_in_batch_at_zone(&organizer, &batch, &s(&env, "backstage"));
+    assert_eq!(result, Err(Ok(Error::ZoneNotAllowed)));
+    assert_eq!(client.get_ticket(&t1).status, TicketStatus::Valid);
+    assert_eq!(client.get_ticket(&t2).status, TicketStatus::Valid);
+}
+
+#[test]
+fn check_in_batch_at_zone_rejects_empty_and_oversized_batches() {
+    let (env, client, _token, _asset, _admin, organizer) = setup();
+    make_event(&env, &client, &organizer, 1);
+
+    let empty = Vec::new(&env);
+    assert_eq!(
+        client.try_check_in_batch_at_zone(&organizer, &empty, &s(&env, "floor")),
+        Err(Ok(Error::EmptyBatch))
+    );
+
+    let mut many = Vec::new(&env);
+    for id in 1..=(MAX_BATCH_SIZE as u64 + 1) {
+        many.push_back(id);
+    }
+    assert_eq!(
+        client.try_check_in_batch_at_zone(&organizer, &many, &s(&env, "floor")),
+        Err(Ok(Error::BatchTooLarge))
+    );
+}

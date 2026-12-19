@@ -11,8 +11,8 @@ pub use constants::{
     BPS_DENOMINATOR, CATEGORY_CONCERT, CATEGORY_CONFERENCE, CATEGORY_FESTIVAL, CATEGORY_FLIGHT,
     CATEGORY_OTHER, CATEGORY_SPORTS, MAX_BATCH_SIZE, MAX_CATEGORY_LEN, MAX_EVENT_METADATA_ENTRIES,
     MAX_EVENT_METADATA_KEY_LEN, MAX_EVENT_METADATA_VALUE_LEN, MAX_METADATA_URI_LEN, MAX_NAME_LEN,
-    MAX_OWNER_HISTORY, MAX_PAGE_SIZE, MAX_PERK_LEN, MAX_ROYALTY_SPLITS, MAX_TICKET_LABEL_LEN,
-    MAX_TIER_PERKS, MAX_TIER_ZONES, PAYMENT_TOKEN_CHANGE_DELAY_LEDGERS,
+    MAX_OFFERS_PER_TICKET, MAX_OWNER_HISTORY, MAX_PAGE_SIZE, MAX_PERK_LEN, MAX_ROYALTY_SPLITS,
+    MAX_TICKET_LABEL_LEN, MAX_TIER_PERKS, MAX_TIER_ZONES, PAYMENT_TOKEN_CHANGE_DELAY_LEDGERS,
     USED_TICKET_RETENTION_SECONDS,
 };
 use constants::{LEDGER_BUMP, LEDGER_THRESHOLD, MAX_COLLECTION_SYMBOL_LEN};
@@ -29,8 +29,9 @@ pub use events::{
     TierCapacitySet, TierPerksSet, TierPriceSet, TierZonesSet,
 };
 pub use types::{
-    Auction, Category, DataKey, Event, EventParams, GiftClaim, Offer, PendingPaymentToken,
-    PlatformFee, StoredTicket, Ticket, TicketRecipient, TicketStatus,
+    Auction, Category, DataKey, Event, EventParams, EventSalesSummary, GiftClaim, Offer,
+    PendingPaymentToken, PlatformFee, StoredTicket, Ticket, TicketRecipient, TicketStatus,
+    TierSalesSummary,
 };
 
 use soroban_sdk::{
@@ -950,6 +951,7 @@ impl TicketingContract {
         env.storage()
             .persistent()
             .extend_ttl(&key, LEDGER_THRESHOLD, LEDGER_BUMP);
+        Self::register_tier(&env, event_id, &tier);
         // Issue #514: price changes must be auditable, so publish each one.
         TierPriceSet {
             event_id,
@@ -1000,6 +1002,7 @@ impl TicketingContract {
             }
             None => env.storage().persistent().remove(&key),
         }
+        Self::register_tier(&env, event_id, &tier);
         // Issue #515: publish every capacity change, including removal (`cap: None`).
         TierCapacitySet {
             event_id,
@@ -2032,6 +2035,29 @@ impl TicketingContract {
         Self::extend_instance_ttl(&env);
         organizer.require_auth();
         Self::require_not_paused(&env)?;
+        Self::do_check_in_batch(&env, &organizer, &ticket_ids, None)
+    }
+
+    /// Zone-aware variant of `check_in_batch` (issue #734). Checks every
+    /// ticket in the batch in at the given zone or gate, validating zone
+    /// access for each one. Bounded by `MAX_BATCH_SIZE` and atomic.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::EmptyBatch` for an empty list, `Error::BatchTooLarge`
+    /// above `MAX_BATCH_SIZE`, `Error::ZoneNotAllowed` when any ticket's tier
+    /// is restricted to other zones, and the same per-ticket errors as
+    /// `check_in_batch`.
+    pub fn check_in_batch_at_zone(
+        env: Env,
+        signer: Address,
+        ticket_ids: Vec<u64>,
+        zone: String,
+    ) -> Result<(), Error> {
+        Self::extend_instance_ttl(&env);
+        signer.require_auth();
+        Self::require_not_paused(&env)?;
+        Self::do_check_in_batch(&env, &signer, &ticket_ids, Some(zone))
         if ticket_ids.is_empty() {
             return Err(Error::EmptyBatch);
         }
@@ -2128,6 +2154,36 @@ impl TicketingContract {
         Self::extend_instance_ttl(&env);
         organizer.require_auth();
         Self::require_not_paused(&env)?;
+        Self::do_revoke_with_refund(&env, &organizer, ticket_id, refund)
+    }
+
+    /// Organizer-initiated batch refund (issue #732). Refunds and revokes every
+    /// ticket in `ticket_ids`, bounded by `MAX_BATCH_SIZE`, for mass
+    /// cancellations or policy changes. Atomic: if any ticket fails validation,
+    /// no ticket in the batch is refunded or revoked.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::EmptyBatch` for an empty list, `Error::BatchTooLarge`
+    /// above `MAX_BATCH_SIZE`, `Error::DuplicateTicketInBatch` when an id is
+    /// repeated, and the same per-ticket errors as `revoke_with_refund`.
+    pub fn batch_refund(
+        env: Env,
+        organizer: Address,
+        ticket_ids: Vec<u64>,
+    ) -> Result<(), Error> {
+        Self::extend_instance_ttl(&env);
+        organizer.require_auth();
+        Self::require_not_paused(&env)?;
+        if ticket_ids.is_empty() {
+            return Err(Error::EmptyBatch);
+        }
+        if ticket_ids.len() > MAX_BATCH_SIZE {
+            return Err(Error::BatchTooLarge);
+        }
+        Self::ensure_no_duplicate_ids(&env, &ticket_ids)?;
+        for ticket_id in ticket_ids.iter() {
+            Self::do_revoke_with_refund(&env, &organizer, ticket_id, true)?;
         let mut ticket = Self::get_ticket_inner(&env, ticket_id)?;
         let mut event = Self::require_organizer(&env, ticket.event_id, &organizer)?;
         Self::require_not_terminal(&ticket)?;
@@ -2910,6 +2966,52 @@ impl TicketingContract {
         Ok(event.tickets_issued.saturating_sub(retired))
     }
 
+    /// Aggregated live sales data for an event (issue #733). Returns tickets
+    /// sold, cumulative primary-sale revenue, active supply, and a per-tier
+    /// breakdown in a single call so frontends do not have to stitch together
+    /// `get_event`, `active_supply`, and `tier_issued`.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::EventNotFound` when the event does not exist.
+    pub fn event_sales_summary(env: Env, event_id: u64) -> Result<EventSalesSummary, Error> {
+        Self::extend_instance_ttl(&env);
+        let event = Self::get_event_inner(&env, event_id)?;
+        let retired: u64 = env
+            .storage()
+            .persistent()
+            .get(&DataKey::RetiredTickets(event_id))
+            .unwrap_or(0);
+        let revenue: i128 = env
+            .storage()
+            .persistent()
+            .get(&DataKey::EventRevenue(event_id))
+            .unwrap_or(0);
+        let tier_names: Vec<String> = env
+            .storage()
+            .persistent()
+            .get(&DataKey::EventTiers(event_id))
+            .unwrap_or_else(|| Vec::new(&env));
+        let mut tiers = Vec::new(&env);
+        for tier in tier_names.iter() {
+            let capacity: Option<u64> = env
+                .storage()
+                .persistent()
+                .get(&DataKey::TierCapacity(event_id, tier.clone()));
+            tiers.push_back(TierSalesSummary {
+                issued: Self::tier_issued(&env, event_id, &tier),
+                tier,
+                capacity,
+            });
+        }
+        Ok(EventSalesSummary {
+            tickets_sold: event.tickets_issued,
+            revenue,
+            active_supply: event.tickets_issued.saturating_sub(retired),
+            tiers,
+        })
+    }
+
     /// Starts a timed auction for an owned, valid ticket (issue #105). Bids are
     /// accepted until `ends_at`. The ticket stays in the resale state while the
     /// auction runs, so it cannot be transferred, gifted, or bought at a fixed
@@ -3197,6 +3299,9 @@ impl TicketingContract {
         if env.storage().persistent().has(&key) {
             return Err(Error::OfferAlreadyExists);
         }
+        if Self::offer_count_inner(&env, ticket_id) >= Self::max_offers_per_ticket_internal(&env) {
+            return Err(Error::TooManyOffers);
+        }
         let token_address = Self::payment_token_for_event(&env, &event)?;
 
         // --- effects: record the offer before taking its funds. ---
@@ -3209,6 +3314,7 @@ impl TicketingContract {
         env.storage()
             .persistent()
             .extend_ttl(&key, LEDGER_THRESHOLD, LEDGER_BUMP);
+        Self::set_offer_count(&env, ticket_id, Self::offer_count_inner(&env, ticket_id) + 1);
         Self::adjust_resale_funds(&env, &token_address, amount);
 
         // --- interactions ---
@@ -3274,6 +3380,11 @@ impl TicketingContract {
 
         // --- effects: settle state before any untrusted external call. ---
         env.storage().persistent().remove(&key);
+        Self::set_offer_count(
+            &env,
+            ticket_id,
+            Self::offer_count_inner(&env, ticket_id).saturating_sub(1),
+        );
         Self::adjust_resale_funds(&env, &offer.token, -offer.amount);
         Self::move_owner_balance(&env, ticket_id, &owner, &buyer);
         ticket.owner = buyer.clone();
@@ -3353,6 +3464,11 @@ impl TicketingContract {
 
         // --- effects, then refund. ---
         env.storage().persistent().remove(&key);
+        Self::set_offer_count(
+            &env,
+            ticket_id,
+            Self::offer_count_inner(&env, ticket_id).saturating_sub(1),
+        );
         Self::adjust_resale_funds(&env, &offer.token, -offer.amount);
         token::Client::new(&env, &offer.token).transfer(
             &env.current_contract_address(),
@@ -3380,6 +3496,37 @@ impl TicketingContract {
             .get(&DataKey::Offer(ticket_id, buyer))
             .ok_or(Error::OfferNotFound)?;
         Ok(offer)
+    }
+
+    /// Number of open offers currently escrowed on a ticket (issue #735).
+    pub fn offer_count(env: Env, ticket_id: u64) -> u32 {
+        Self::offer_count_inner(&env, ticket_id)
+    }
+
+    /// Sets the contract-wide maximum number of open offers per ticket (issue
+    /// #735). Bounds the persistent storage a single actor can create by
+    /// bidding on one ticket repeatedly. Only the admin may change it.
+    /// Existing offers above the new limit stay open, but no new offer is
+    /// accepted until the count drops below the limit.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::NotAdmin` for a non-admin and `Error::InvalidOfferLimit`
+    /// when `max` is zero.
+    pub fn set_max_offers_per_ticket(env: Env, admin: Address, max: u32) -> Result<(), Error> {
+        Self::extend_instance_ttl(&env);
+        Self::require_admin(&env, &admin)?;
+        if max == 0 {
+            return Err(Error::InvalidOfferLimit);
+        }
+        env.storage().instance().set(&DataKey::MaxOffersPerTicket, &max);
+        Ok(())
+    }
+
+    /// Maximum number of open offers allowed on a single ticket (issue #735).
+    /// Falls back to `MAX_OFFERS_PER_TICKET` when the admin has not set one.
+    pub fn max_offers_per_ticket(env: Env) -> u32 {
+        Self::max_offers_per_ticket_internal(&env)
     }
 
     /// Approves `operator` to move one ticket on the owner's behalf with
@@ -3473,6 +3620,82 @@ impl TicketingContract {
         Self::transfer_owned_ticket(&env, ticket_id, &from, &to)
     }
 
+    /// Shared body of `revoke_with_refund` and `batch_refund`. Callers have
+    /// already required `organizer`'s auth and the pause check.
+    fn do_revoke_with_refund(
+        env: &Env,
+        organizer: &Address,
+        ticket_id: u64,
+        refund: bool,
+    ) -> Result<(), Error> {
+        let mut ticket = Self::get_ticket_inner(env, ticket_id)?;
+        let mut event = Self::require_organizer(env, ticket.event_id, organizer)?;
+        Self::require_not_terminal(&ticket)?;
+        if refund && ticket.original_price > 0 {
+            let token_client =
+                token::Client::new(env, &Self::payment_token_for_event(env, &event)?);
+            // Calculate what was actually escrowed (original_price minus platform fee)
+            let fee = Self::platform_fee_on(env, ticket.original_price)?;
+            let escrowed_amount = ticket.original_price - fee;
+
+            let refund_amount = ticket.original_price;
+            let token_address = Self::payment_token_for_event(env, &event)?;
+            let refund_source = if event.escrow_enabled && event.escrow_balance >= escrowed_amount {
+                // Refund from escrow (which only holds price - fee) plus clawback the fee from admin
+                token_client.transfer(
+                    &env.current_contract_address(),
+                    &ticket.owner,
+                    &escrowed_amount,
+                );
+                if fee > 0 {
+                    let admin: Address = env
+                        .storage()
+                        .instance()
+                        .get(&DataKey::Admin)
+                        .expect("admin must exist if contract is initialized");
+                    token_client.transfer(&admin, &ticket.owner, &fee);
+                }
+                event.escrow_balance -= escrowed_amount;
+                let current_escrow = env
+                    .storage()
+                    .instance()
+                    .get::<_, i128>(&DataKey::OutstandingEscrow(token_address.clone()))
+                    .unwrap_or(0);
+                env.storage().instance().set(
+                    &DataKey::OutstandingEscrow(token_address),
+                    &(current_escrow - escrowed_amount),
+                );
+                String::from_str(env, "escrow")
+            } else {
+                // For non-escrow events, the refund comes from the organizer
+                // Since organizer is calling this function, they can authorize the transfer
+                token_client.transfer(organizer, &ticket.owner, &ticket.original_price);
+                String::from_str(env, "organizer")
+            };
+            // The refunded ticket no longer counts against the owner's
+            // `max_per_wallet` allowance.
+            Self::decrement_wallet_purchase_count(env, ticket.event_id, &ticket.owner);
+
+            // Emit refund event (issue #493)
+            TicketRefunded {
+                ticket_id,
+                to: ticket.owner.clone(),
+                amount: refund_amount,
+                source: refund_source,
+            }
+            .publish(env);
+        }
+        ticket.status = TicketStatus::Revoked;
+        Self::retire_ticket(env, ticket.event_id);
+        ticket.resale_price = 0;
+        Self::remove_gift_claim(env, ticket_id);
+        Self::save_ticket(env, ticket_id, &ticket);
+        if event.escrow_enabled {
+            Self::save_event(env, ticket.event_id, &event);
+        }
+        Ok(())
+    }
+
     /// Loads an event and verifies its organizer after the caller has
     /// required authorization at the entry point.
     /// Shared body of `check_in` / `check_in_at_zone`. Callers have already
@@ -3505,6 +3728,47 @@ impl TicketingContract {
             organizer: signer.clone(),
         }
         .publish(env);
+        Ok(())
+    }
+
+    /// Shared body of `check_in_batch` / `check_in_batch_at_zone`. Callers have
+    /// already required `signer`'s auth and the pause check.
+    fn do_check_in_batch(
+        env: &Env,
+        signer: &Address,
+        ticket_ids: &Vec<u64>,
+        zone: Option<String>,
+    ) -> Result<(), Error> {
+        if ticket_ids.is_empty() {
+            return Err(Error::EmptyBatch);
+        }
+        if ticket_ids.len() > MAX_BATCH_SIZE {
+            return Err(Error::BatchTooLarge);
+        }
+        Self::ensure_no_duplicate_ids(env, ticket_ids)?;
+        for ticket_id in ticket_ids.iter() {
+            let mut ticket = Self::get_ticket_inner(env, ticket_id)?;
+            let event = Self::require_check_in_authority(env, ticket.event_id, signer)?;
+            Self::ensure_check_in_window(env, &event)?;
+            Self::ensure_not_expired(env, &event)?;
+            Self::ensure_ticket_validity(env, ticket_id)?;
+            Self::require_not_terminal(&ticket)?;
+            if ticket.status == TicketStatus::Resale {
+                return Err(Error::ResaleListingActive);
+            }
+            if let Some(zone) = &zone {
+                Self::ensure_zone_allowed(env, ticket.event_id, &ticket.tier, zone)?;
+            }
+            Self::consume_use(env, ticket_id, &mut ticket);
+            ticket.resale_price = 0;
+            Self::remove_gift_claim(env, ticket_id);
+            Self::save_ticket(env, ticket_id, &ticket);
+            TicketCheckedIn {
+                ticket_id,
+                organizer: signer.clone(),
+            }
+            .publish(env);
+        }
         Ok(())
     }
 
@@ -3974,6 +4238,35 @@ impl TicketingContract {
             .set(&DataKey::OutstandingResaleFunds(token.clone()), &total);
     }
 
+    /// Open offers currently recorded against a ticket (issue #735).
+    fn offer_count_inner(env: &Env, ticket_id: u64) -> u32 {
+        env.storage()
+            .persistent()
+            .get(&DataKey::OfferCount(ticket_id))
+            .unwrap_or(0)
+    }
+
+    /// Persists the open-offer count for a ticket (issue #735).
+    fn set_offer_count(env: &Env, ticket_id: u64, count: u32) {
+        let key = DataKey::OfferCount(ticket_id);
+        if count == 0 {
+            env.storage().persistent().remove(&key);
+        } else {
+            env.storage().persistent().set(&key, &count);
+            env.storage()
+                .persistent()
+                .extend_ttl(&key, LEDGER_THRESHOLD, LEDGER_BUMP);
+        }
+    }
+
+    /// Configured maximum open offers per ticket (issue #735).
+    fn max_offers_per_ticket_internal(env: &Env) -> u32 {
+        env.storage()
+            .instance()
+            .get(&DataKey::MaxOffersPerTicket)
+            .unwrap_or(MAX_OFFERS_PER_TICKET)
+    }
+
     /// Platform fee owed on a primary sale of `price`, rounded down (issue #104, #427).
     fn platform_fee_on(env: &Env, price: i128) -> Result<i128, Error> {
         let fee_bps = Self::platform_fee_bps_internal(env);
@@ -4142,7 +4435,26 @@ impl TicketingContract {
         env.storage()
             .persistent()
             .extend_ttl(&issued_key, LEDGER_THRESHOLD, LEDGER_BUMP);
+        Self::register_tier(env, event_id, tier);
         Ok(())
+    }
+
+    /// Records a tier name in the event's tier list (issue #733) so
+    /// `event_sales_summary` can walk every tier without a storage scan.
+    fn register_tier(env: &Env, event_id: u64, tier: &String) {
+        let key = DataKey::EventTiers(event_id);
+        let mut tiers: Vec<String> = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .unwrap_or_else(|| Vec::new(env));
+        if !tiers.contains(tier) {
+            tiers.push_back(tier.clone());
+            env.storage().persistent().set(&key, &tiers);
+            env.storage()
+                .persistent()
+                .extend_ttl(&key, LEDGER_THRESHOLD, LEDGER_BUMP);
+        }
     }
 
     /// Pays a resale royalty to the organizer, or splits it across the event's
@@ -4539,6 +4851,7 @@ impl TicketingContract {
         Self::save_ticket(env, ticket_id, &ticket);
         Self::credit_owner_balance(env, &ticket.owner);
         Self::add_to_owner_index(env, &ticket.owner, ticket_id);
+        Self::record_revenue(env, event_id, price);
         env.storage()
             .instance()
             .set(&DataKey::NextTicketId, &(ticket_id + 1));
@@ -4550,6 +4863,21 @@ impl TicketingContract {
         }
         .publish(env);
         ticket_id
+    }
+
+    /// Adds `amount` to the event's cumulative primary-sale revenue (issue #733).
+    fn record_revenue(env: &Env, event_id: u64, amount: i128) {
+        if amount <= 0 {
+            return;
+        }
+        let key = DataKey::EventRevenue(event_id);
+        let current: i128 = env.storage().persistent().get(&key).unwrap_or(0);
+        env.storage()
+            .persistent()
+            .set(&key, ¤t.saturating_add(amount));
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, LEDGER_THRESHOLD, LEDGER_BUMP);
     }
 
     /// Pauses all state-changing operations on the contract.
