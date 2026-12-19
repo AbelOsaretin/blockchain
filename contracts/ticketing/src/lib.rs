@@ -29,8 +29,9 @@ pub use events::{
     TierCapacitySet, TierPerksSet, TierPriceSet, TierZonesSet,
 };
 pub use types::{
-    Auction, Category, DataKey, Event, EventParams, GiftClaim, Offer, PendingPaymentToken,
-    PlatformFee, StoredTicket, Ticket, TicketRecipient, TicketStatus,
+    Auction, Category, DataKey, Event, EventParams, EventSalesSummary, GiftClaim, Offer,
+    PendingPaymentToken, PlatformFee, StoredTicket, Ticket, TicketRecipient, TicketStatus,
+    TierSalesSummary,
 };
 
 use soroban_sdk::{
@@ -913,6 +914,7 @@ impl TicketingContract {
         env.storage()
             .persistent()
             .extend_ttl(&key, LEDGER_THRESHOLD, LEDGER_BUMP);
+        Self::register_tier(&env, event_id, &tier);
         // Issue #514: price changes must be auditable, so publish each one.
         TierPriceSet {
             event_id,
@@ -963,6 +965,7 @@ impl TicketingContract {
             }
             None => env.storage().persistent().remove(&key),
         }
+        Self::register_tier(&env, event_id, &tier);
         // Issue #515: publish every capacity change, including removal (`cap: None`).
         TierCapacitySet {
             event_id,
@@ -2803,6 +2806,52 @@ impl TicketingContract {
         Ok(event.tickets_issued.saturating_sub(retired))
     }
 
+    /// Aggregated live sales data for an event (issue #733). Returns tickets
+    /// sold, cumulative primary-sale revenue, active supply, and a per-tier
+    /// breakdown in a single call so frontends do not have to stitch together
+    /// `get_event`, `active_supply`, and `tier_issued`.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::EventNotFound` when the event does not exist.
+    pub fn event_sales_summary(env: Env, event_id: u64) -> Result<EventSalesSummary, Error> {
+        Self::extend_instance_ttl(&env);
+        let event = Self::get_event_inner(&env, event_id)?;
+        let retired: u64 = env
+            .storage()
+            .persistent()
+            .get(&DataKey::RetiredTickets(event_id))
+            .unwrap_or(0);
+        let revenue: i128 = env
+            .storage()
+            .persistent()
+            .get(&DataKey::EventRevenue(event_id))
+            .unwrap_or(0);
+        let tier_names: Vec<String> = env
+            .storage()
+            .persistent()
+            .get(&DataKey::EventTiers(event_id))
+            .unwrap_or_else(|| Vec::new(&env));
+        let mut tiers = Vec::new(&env);
+        for tier in tier_names.iter() {
+            let capacity: Option<u64> = env
+                .storage()
+                .persistent()
+                .get(&DataKey::TierCapacity(event_id, tier.clone()));
+            tiers.push_back(TierSalesSummary {
+                issued: Self::tier_issued(&env, event_id, &tier),
+                tier,
+                capacity,
+            });
+        }
+        Ok(EventSalesSummary {
+            tickets_sold: event.tickets_issued,
+            revenue,
+            active_supply: event.tickets_issued.saturating_sub(retired),
+            tiers,
+        })
+    }
+
     /// Starts a timed auction for an owned, valid ticket (issue #105). Bids are
     /// accepted until `ends_at`. The ticket stays in the resale state while the
     /// auction runs, so it cannot be transferred, gifted, or bought at a fixed
@@ -4099,7 +4148,26 @@ impl TicketingContract {
         env.storage()
             .persistent()
             .extend_ttl(&issued_key, LEDGER_THRESHOLD, LEDGER_BUMP);
+        Self::register_tier(env, event_id, tier);
         Ok(())
+    }
+
+    /// Records a tier name in the event's tier list (issue #733) so
+    /// `event_sales_summary` can walk every tier without a storage scan.
+    fn register_tier(env: &Env, event_id: u64, tier: &String) {
+        let key = DataKey::EventTiers(event_id);
+        let mut tiers: Vec<String> = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .unwrap_or_else(|| Vec::new(env));
+        if !tiers.contains(tier) {
+            tiers.push_back(tier.clone());
+            env.storage().persistent().set(&key, &tiers);
+            env.storage()
+                .persistent()
+                .extend_ttl(&key, LEDGER_THRESHOLD, LEDGER_BUMP);
+        }
     }
 
     /// Pays a resale royalty to the organizer, or splits it across the event's
@@ -4488,6 +4556,7 @@ impl TicketingContract {
         Self::save_ticket(env, ticket_id, &ticket);
         Self::credit_owner_balance(env, &ticket.owner);
         Self::add_to_owner_index(env, &ticket.owner, ticket_id);
+        Self::record_revenue(env, event_id, price);
         env.storage()
             .instance()
             .set(&DataKey::NextTicketId, &(ticket_id + 1));
@@ -4499,6 +4568,21 @@ impl TicketingContract {
         }
         .publish(env);
         ticket_id
+    }
+
+    /// Adds `amount` to the event's cumulative primary-sale revenue (issue #733).
+    fn record_revenue(env: &Env, event_id: u64, amount: i128) {
+        if amount <= 0 {
+            return;
+        }
+        let key = DataKey::EventRevenue(event_id);
+        let current: i128 = env.storage().persistent().get(&key).unwrap_or(0);
+        env.storage()
+            .persistent()
+            .set(&key, ¤t.saturating_add(amount));
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, LEDGER_THRESHOLD, LEDGER_BUMP);
     }
 
     /// Pauses all state-changing operations on the contract.
