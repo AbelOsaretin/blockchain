@@ -55,6 +55,9 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
+      - name: Check contract spec matches documented API
+        run: scripts/check-spec.sh
+
       - name: Proptest
         env:
           PROPTEST_CASES: 64
