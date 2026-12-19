@@ -1051,9 +1051,6 @@ impl TicketingContract {
                     &DataKey::OutstandingEscrow(token_address),
                     &(current_escrow + proceeds),
                 );
-                env.storage()
-                    .persistent()
-                    .set(&DataKey::Event(event_id), &event);
             } else {
                 token_client.transfer(&buyer, &event.organizer, &proceeds);
             }
