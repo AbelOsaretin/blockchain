@@ -4236,8 +4236,7 @@ impl TicketingContract {
     ///
     /// Returns `Error::NotAdmin` when `admin` is not the stored admin.
     #[allow(deprecated)]
-    // Admin transfer and upgrade functions not yet fully implemented
-    // Missing DataKey::PendingAdmin and Error variants
+    // Upgrade not yet fully implemented
     /*
     pub fn upgrade(env: Env, admin: Address, new_wasm_hash: BytesN<32>) -> Result<(), Error> {
         Self::extend_instance_ttl(&env);
@@ -4251,7 +4250,10 @@ impl TicketingContract {
         .publish(&env);
         Ok(())
     }
+    */
 
+    /// Nominates `new_admin` as the next admin (issue #100). Nothing changes
+    /// until the nominee accepts. A new proposal replaces the pending one.
     pub fn propose_admin(env: Env, admin: Address, new_admin: Address) -> Result<(), Error> {
         Self::extend_instance_ttl(&env);
         Self::require_admin(&env, &admin)?;
@@ -4262,6 +4264,13 @@ impl TicketingContract {
         Ok(())
     }
 
+    /// Completes an admin transfer (issue #100). Only the pending nominee may
+    /// call it.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::NoPendingAdmin` when no transfer is pending, or
+    /// `Error::NotPendingAdmin` when the caller is not the nominee.
     pub fn accept_admin(env: Env, new_admin: Address) -> Result<(), Error> {
         Self::extend_instance_ttl(&env);
         new_admin.require_auth();
@@ -4287,7 +4296,6 @@ impl TicketingContract {
         .publish(&env);
         Ok(())
     }
-    */
 
     /// Sets the platform fee taken from every resale (issue #103). The fee
     /// comes out of the seller's proceeds, is paid to `recipient` on each
