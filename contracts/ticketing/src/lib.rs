@@ -3055,6 +3055,16 @@ impl TicketingContract {
                     to: winner.clone(),
                 }
                 .publish(&env);
+                // Issue #743: auction sales carry the same resale split as buy_resale.
+                TicketResold {
+                    ticket_id,
+                    seller: seller.clone(),
+                    buyer: winner.clone(),
+                    price: bid,
+                    royalty,
+                    platform_fee,
+                }
+                .publish(&env);
                 AuctionSettled {
                     ticket_id,
                     seller,
@@ -3243,6 +3253,16 @@ impl TicketingContract {
             ticket_id,
             from: owner.clone(),
             to: buyer.clone(),
+        }
+        .publish(&env);
+        // Issue #743: accepted offers carry the same resale split as buy_resale.
+        TicketResold {
+            ticket_id,
+            seller: owner.clone(),
+            buyer: buyer.clone(),
+            price: offer.amount,
+            royalty,
+            platform_fee,
         }
         .publish(&env);
         OfferAccepted {
