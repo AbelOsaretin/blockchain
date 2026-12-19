@@ -323,8 +323,7 @@ impl TicketingContract {
             cancelled: false,
             royalty_splits: None,
         };
-        // Record royalty BPS tracking not yet implemented
-        // Self::record_royalty_bps(&env, event.royalty_bps);
+        Self::record_royalty_bps(&env, event.royalty_bps);
         Self::save_event(&env, event_id, &event);
         env.storage()
             .persistent()
@@ -4384,8 +4383,6 @@ impl TicketingContract {
         Self::platform_fee_config(env).map_or(0, |fee| fee.primary_bps)
     }
 
-    // max_royalty_bps tracking not yet implemented
-    /*
     fn max_royalty_bps(env: &Env) -> u32 {
         env.storage()
             .instance()
@@ -4402,7 +4399,6 @@ impl TicketingContract {
                 .set(&DataKey::MaxRoyaltyBps, &royalty_bps);
         }
     }
-    */
 
     /// Splits a resale price into `(royalty, platform_fee, seller_amount)`.
     /// The royalty and the fee are each rounded down, and the seller keeps the
