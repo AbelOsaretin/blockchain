@@ -78,6 +78,16 @@ pub struct Approval {
 
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
+/// Emitted when the organizer revokes a ticket (issue #738).
+/// Published by `revoke_ticket` and `revoke_batch` after the ticket is voided.
+pub struct TicketRevoked {
+    #[topic]
+    pub ticket_id: u64,
+    pub organizer: Address,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
 /// Emitted when the admin adds an organizer to the event-creation allowlist.
 pub struct OrganizerApproved {
     #[topic]
@@ -502,4 +512,14 @@ pub struct TicketPassedOut {
     pub organizer: Address,
     /// Current re-entry count after this pass-out.
     pub reentry_count: u32,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+/// Emitted when a used ticket's record is permanently deleted (issue #739).
+/// Published by `burn_used_ticket` so indexers can drop local state.
+pub struct TicketBurned {
+    #[topic]
+    pub ticket_id: u64,
+    pub organizer: Address,
 }

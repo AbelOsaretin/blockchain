@@ -24,6 +24,10 @@ pub use events::{
     EventConfigChanged, EventCreated, GiftClaimCreated, GiftClaimed, ListingCancelled,
     ListingDelisted, OfferAccepted, OfferCancelled, OfferMade, OrganizerApproved, OrganizerRevoked,
     PaymentTokenChanged, PaymentTokenProposed, PlatformFeeUpdated, PrimarySale,
+    PurchaseThrottleUpdated, TicketBurned, TicketCheckedIn, TicketIssued, TicketListed,
+    TicketPassedOut, TicketRefunded, TicketResold, TicketRevoked, TicketTransferred,
+    TicketUsesChanged, TicketValidityChanged, TierCapacitySet, TierPerksSet, TierPriceSet,
+    TierZonesSet,
     PurchaseThrottleUpdated, TicketCheckedIn, TicketIssued, TicketListed, TicketPassedOut,
     TicketRefunded, TicketResold, TicketTransferred, TicketUsesChanged, TicketValidityChanged,
     TierCapacitySet, TierConfigChanged, TierPerksSet, TierPriceSet, TierZonesSet,
@@ -361,8 +365,7 @@ impl TicketingContract {
             cancelled: false,
             royalty_splits: None,
         };
-        // Record royalty BPS tracking not yet implemented
-        // Self::record_royalty_bps(&env, event.royalty_bps);
+        Self::record_royalty_bps(&env, event.royalty_bps);
         Self::save_event(&env, event_id, &event);
         env.storage()
             .persistent()
@@ -2122,6 +2125,11 @@ impl TicketingContract {
         ticket.resale_price = 0;
         Self::remove_gift_claim(&env, ticket_id);
         Self::save_ticket(&env, ticket_id, &ticket);
+        TicketRevoked {
+            ticket_id,
+            organizer,
+        }
+        .publish(&env);
         Ok(())
     }
 
@@ -2295,6 +2303,11 @@ impl TicketingContract {
             Self::retire_ticket(&env, ticket.event_id);
             Self::remove_gift_claim(&env, ticket_id);
             Self::save_ticket(&env, ticket_id, &ticket);
+            TicketRevoked {
+                ticket_id,
+                organizer: organizer.clone(),
+            }
+            .publish(&env);
         }
         Ok(())
     }
@@ -2346,6 +2359,11 @@ impl TicketingContract {
             .persistent()
             .remove(&DataKey::TicketValidity(ticket_id));
         Self::remove_gift_claim(&env, ticket_id);
+        TicketBurned {
+            ticket_id,
+            organizer,
+        }
+        .publish(&env);
         Ok(())
     }
 
@@ -4690,8 +4708,7 @@ impl TicketingContract {
     ///
     /// Returns `Error::NotAdmin` when `admin` is not the stored admin.
     #[allow(deprecated)]
-    // Admin transfer and upgrade functions not yet fully implemented
-    // Missing DataKey::PendingAdmin and Error variants
+    // Upgrade not yet fully implemented
     /*
     pub fn upgrade(env: Env, admin: Address, new_wasm_hash: BytesN<32>) -> Result<(), Error> {
         Self::extend_instance_ttl(&env);
@@ -4705,7 +4722,10 @@ impl TicketingContract {
         .publish(&env);
         Ok(())
     }
+    */
 
+    /// Nominates `new_admin` as the next admin (issue #100). Nothing changes
+    /// until the nominee accepts. A new proposal replaces the pending one.
     pub fn propose_admin(env: Env, admin: Address, new_admin: Address) -> Result<(), Error> {
         Self::extend_instance_ttl(&env);
         Self::require_admin(&env, &admin)?;
@@ -4716,6 +4736,13 @@ impl TicketingContract {
         Ok(())
     }
 
+    /// Completes an admin transfer (issue #100). Only the pending nominee may
+    /// call it.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::NoPendingAdmin` when no transfer is pending, or
+    /// `Error::NotPendingAdmin` when the caller is not the nominee.
     pub fn accept_admin(env: Env, new_admin: Address) -> Result<(), Error> {
         Self::extend_instance_ttl(&env);
         new_admin.require_auth();
@@ -4741,7 +4768,6 @@ impl TicketingContract {
         .publish(&env);
         Ok(())
     }
-    */
 
     /// Sets the platform fee taken from every resale (issue #103). The fee
     /// comes out of the seller's proceeds, is paid to `recipient` on each
@@ -4830,8 +4856,6 @@ impl TicketingContract {
         Self::platform_fee_config(env).map_or(0, |fee| fee.primary_bps)
     }
 
-    // max_royalty_bps tracking not yet implemented
-    /*
     fn max_royalty_bps(env: &Env) -> u32 {
         env.storage()
             .instance()
@@ -4848,7 +4872,6 @@ impl TicketingContract {
                 .set(&DataKey::MaxRoyaltyBps, &royalty_bps);
         }
     }
-    */
 
     /// Splits a resale price into `(royalty, platform_fee, seller_amount)`.
     /// The royalty and the fee are each rounded down, and the seller keeps the
