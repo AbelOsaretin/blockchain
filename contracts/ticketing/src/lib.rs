@@ -2060,70 +2060,36 @@ impl TicketingContract {
         Self::extend_instance_ttl(&env);
         organizer.require_auth();
         Self::require_not_paused(&env)?;
-        let mut ticket = Self::get_ticket_inner(&env, ticket_id)?;
-        let mut event = Self::require_organizer(&env, ticket.event_id, &organizer)?;
-        Self::require_not_terminal(&ticket)?;
-        if refund && ticket.original_price > 0 {
-            let token_client =
-                token::Client::new(&env, &Self::payment_token_for_event(&env, &event)?);
-            // Calculate what was actually escrowed (original_price minus platform fee)
-            let fee = Self::platform_fee_on(&env, ticket.original_price)?;
-            let escrowed_amount = ticket.original_price - fee;
+        Self::do_revoke_with_refund(&env, &organizer, ticket_id, refund)
+    }
 
-            let refund_amount = ticket.original_price;
-            let token_address = Self::payment_token_for_event(&env, &event)?;
-            let refund_source = if event.escrow_enabled && event.escrow_balance >= escrowed_amount {
-                // Refund from escrow (which only holds price - fee) plus clawback the fee from admin
-                token_client.transfer(
-                    &env.current_contract_address(),
-                    &ticket.owner,
-                    &escrowed_amount,
-                );
-                if fee > 0 {
-                    let admin: Address = env
-                        .storage()
-                        .instance()
-                        .get(&DataKey::Admin)
-                        .expect("admin must exist if contract is initialized");
-                    token_client.transfer(&admin, &ticket.owner, &fee);
-                }
-                event.escrow_balance -= escrowed_amount;
-                let current_escrow = env
-                    .storage()
-                    .instance()
-                    .get::<_, i128>(&DataKey::OutstandingEscrow(token_address.clone()))
-                    .unwrap_or(0);
-                env.storage().instance().set(
-                    &DataKey::OutstandingEscrow(token_address),
-                    &(current_escrow - escrowed_amount),
-                );
-                String::from_str(&env, "escrow")
-            } else {
-                // For non-escrow events, the refund comes from the organizer
-                // Since organizer is calling this function, they can authorize the transfer
-                token_client.transfer(&organizer, &ticket.owner, &ticket.original_price);
-                String::from_str(&env, "organizer")
-            };
-            // The refunded ticket no longer counts against the owner's
-            // `max_per_wallet` allowance.
-            Self::decrement_wallet_purchase_count(&env, ticket.event_id, &ticket.owner);
-
-            // Emit refund event (issue #493)
-            TicketRefunded {
-                ticket_id,
-                to: ticket.owner.clone(),
-                amount: refund_amount,
-                source: refund_source,
-            }
-            .publish(&env);
+    /// Organizer-initiated batch refund (issue #732). Refunds and revokes every
+    /// ticket in `ticket_ids`, bounded by `MAX_BATCH_SIZE`, for mass
+    /// cancellations or policy changes. Atomic: if any ticket fails validation,
+    /// no ticket in the batch is refunded or revoked.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::EmptyBatch` for an empty list, `Error::BatchTooLarge`
+    /// above `MAX_BATCH_SIZE`, `Error::DuplicateTicketInBatch` when an id is
+    /// repeated, and the same per-ticket errors as `revoke_with_refund`.
+    pub fn batch_refund(
+        env: Env,
+        organizer: Address,
+        ticket_ids: Vec<u64>,
+    ) -> Result<(), Error> {
+        Self::extend_instance_ttl(&env);
+        organizer.require_auth();
+        Self::require_not_paused(&env)?;
+        if ticket_ids.is_empty() {
+            return Err(Error::EmptyBatch);
         }
-        ticket.status = TicketStatus::Revoked;
-        Self::retire_ticket(&env, ticket.event_id);
-        ticket.resale_price = 0;
-        Self::remove_gift_claim(&env, ticket_id);
-        Self::save_ticket(&env, ticket_id, &ticket);
-        if event.escrow_enabled {
-            Self::save_event(&env, ticket.event_id, &event);
+        if ticket_ids.len() > MAX_BATCH_SIZE {
+            return Err(Error::BatchTooLarge);
+        }
+        Self::ensure_no_duplicate_ids(&env, &ticket_ids)?;
+        for ticket_id in ticket_ids.iter() {
+            Self::do_revoke_with_refund(&env, &organizer, ticket_id, true)?;
         }
         Ok(())
     }
@@ -3398,6 +3364,82 @@ impl TicketingContract {
             return Err(Error::NotApproved);
         }
         Self::transfer_owned_ticket(&env, ticket_id, &from, &to)
+    }
+
+    /// Shared body of `revoke_with_refund` and `batch_refund`. Callers have
+    /// already required `organizer`'s auth and the pause check.
+    fn do_revoke_with_refund(
+        env: &Env,
+        organizer: &Address,
+        ticket_id: u64,
+        refund: bool,
+    ) -> Result<(), Error> {
+        let mut ticket = Self::get_ticket_inner(env, ticket_id)?;
+        let mut event = Self::require_organizer(env, ticket.event_id, organizer)?;
+        Self::require_not_terminal(&ticket)?;
+        if refund && ticket.original_price > 0 {
+            let token_client =
+                token::Client::new(env, &Self::payment_token_for_event(env, &event)?);
+            // Calculate what was actually escrowed (original_price minus platform fee)
+            let fee = Self::platform_fee_on(env, ticket.original_price)?;
+            let escrowed_amount = ticket.original_price - fee;
+
+            let refund_amount = ticket.original_price;
+            let token_address = Self::payment_token_for_event(env, &event)?;
+            let refund_source = if event.escrow_enabled && event.escrow_balance >= escrowed_amount {
+                // Refund from escrow (which only holds price - fee) plus clawback the fee from admin
+                token_client.transfer(
+                    &env.current_contract_address(),
+                    &ticket.owner,
+                    &escrowed_amount,
+                );
+                if fee > 0 {
+                    let admin: Address = env
+                        .storage()
+                        .instance()
+                        .get(&DataKey::Admin)
+                        .expect("admin must exist if contract is initialized");
+                    token_client.transfer(&admin, &ticket.owner, &fee);
+                }
+                event.escrow_balance -= escrowed_amount;
+                let current_escrow = env
+                    .storage()
+                    .instance()
+                    .get::<_, i128>(&DataKey::OutstandingEscrow(token_address.clone()))
+                    .unwrap_or(0);
+                env.storage().instance().set(
+                    &DataKey::OutstandingEscrow(token_address),
+                    &(current_escrow - escrowed_amount),
+                );
+                String::from_str(env, "escrow")
+            } else {
+                // For non-escrow events, the refund comes from the organizer
+                // Since organizer is calling this function, they can authorize the transfer
+                token_client.transfer(organizer, &ticket.owner, &ticket.original_price);
+                String::from_str(env, "organizer")
+            };
+            // The refunded ticket no longer counts against the owner's
+            // `max_per_wallet` allowance.
+            Self::decrement_wallet_purchase_count(env, ticket.event_id, &ticket.owner);
+
+            // Emit refund event (issue #493)
+            TicketRefunded {
+                ticket_id,
+                to: ticket.owner.clone(),
+                amount: refund_amount,
+                source: refund_source,
+            }
+            .publish(env);
+        }
+        ticket.status = TicketStatus::Revoked;
+        Self::retire_ticket(env, ticket.event_id);
+        ticket.resale_price = 0;
+        Self::remove_gift_claim(env, ticket_id);
+        Self::save_ticket(env, ticket_id, &ticket);
+        if event.escrow_enabled {
+            Self::save_event(env, ticket.event_id, &event);
+        }
+        Ok(())
     }
 
     /// Loads an event and verifies its organizer after the caller has
