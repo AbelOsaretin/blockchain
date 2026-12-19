@@ -82,6 +82,18 @@ impl TicketingContract {
         }
     }
 
+    /// Constant-time equality for two 32-byte hashes (issue #756). XORs every
+    /// byte so no early exit leaks the position of the first mismatch.
+    fn constant_time_eq_32(a: &BytesN<32>, b: &BytesN<32>) -> bool {
+        let a_arr = a.to_array();
+        let b_arr = b.to_array();
+        let mut diff: u8 = 0;
+        for i in 0..32 {
+            diff |= a_arr[i] ^ b_arr[i];
+        }
+        diff == 0
+    }
+
     fn validate_label(label: &String, max_len: u32) -> Result<(), Error> {
         let len = label.len();
         if len == 0 {
@@ -1395,7 +1407,7 @@ impl TicketingContract {
         if env.ledger().timestamp() >= claim.expires_at {
             return Err(Error::GiftClaimExpired);
         }
-        if env.crypto().sha256(&secret).to_bytes() != claim.secret_hash {
+        if !Self::constant_time_eq_32(&env.crypto().sha256(&secret).to_bytes(), &claim.secret_hash) {
             return Err(Error::InvalidSecret);
         }
 
