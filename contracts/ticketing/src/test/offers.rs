@@ -212,3 +212,94 @@ fn offer_cannot_be_accepted_after_the_ticket_changes_hands() {
     assert_eq!(token.balance(&buyer), 900);
     assert_eq!(token.balance(&client.address), 0);
 }
+
+#[test]
+fn make_offer_rejects_when_the_ticket_is_at_the_offer_cap() {
+    let (env, client, _token, token_asset, admin, organizer) = setup();
+    make_event(&env, &client, &organizer, 1);
+    let seller = Address::generate(&env);
+    let ticket_id = listed_ticket(&env, &client, &organizer, &seller);
+    client.set_max_offers_per_ticket(&admin, &2);
+
+    let b1 = Address::generate(&env);
+    let b2 = Address::generate(&env);
+    let b3 = Address::generate(&env);
+    mint_tokens(&token_asset, &b1, 900);
+    mint_tokens(&token_asset, &b2, 900);
+    mint_tokens(&token_asset, &b3, 900);
+
+    client.make_offer(&b1, &ticket_id, &900);
+    client.make_offer(&b2, &ticket_id, &900);
+    assert_eq!(client.offer_count(&ticket_id), 2);
+    assert_eq!(
+        client.try_make_offer(&b3, &ticket_id, &900),
+        Err(Ok(Error::TooManyOffers))
+    );
+    assert_eq!(client.offer_count(&ticket_id), 2);
+}
+
+#[test]
+fn cancelling_an_offer_frees_a_slot_under_the_cap() {
+    let (env, client, _token, token_asset, admin, organizer) = setup();
+    make_event(&env, &client, &organizer, 1);
+    let seller = Address::generate(&env);
+    let ticket_id = listed_ticket(&env, &client, &organizer, &seller);
+    client.set_max_offers_per_ticket(&admin, &1);
+
+    let b1 = Address::generate(&env);
+    let b2 = Address::generate(&env);
+    mint_tokens(&token_asset, &b1, 900);
+    mint_tokens(&token_asset, &b2, 900);
+
+    client.make_offer(&b1, &ticket_id, &900);
+    assert_eq!(
+        client.try_make_offer(&b2, &ticket_id, &900),
+        Err(Ok(Error::TooManyOffers))
+    );
+    client.cancel_offer(&b1, &ticket_id, &b1);
+    assert_eq!(client.offer_count(&ticket_id), 0);
+    client.make_offer(&b2, &ticket_id, &900);
+    assert_eq!(client.offer_count(&ticket_id), 1);
+}
+
+#[test]
+fn accepting_an_offer_frees_a_slot_under_the_cap() {
+    let (env, client, _token, token_asset, admin, organizer) = setup();
+    make_event(&env, &client, &organizer, 1);
+    let seller = Address::generate(&env);
+    let ticket_id = listed_ticket(&env, &client, &organizer, &seller);
+    client.set_max_offers_per_ticket(&admin, &1);
+
+    let b1 = Address::generate(&env);
+    let b2 = Address::generate(&env);
+    mint_tokens(&token_asset, &b1, 900);
+    mint_tokens(&token_asset, &b2, 900);
+
+    client.make_offer(&b1, &ticket_id, &900);
+    assert_eq!(
+        client.try_make_offer(&b2, &ticket_id, &900),
+        Err(Ok(Error::TooManyOffers))
+    );
+    client.accept_offer(&seller, &ticket_id, &b1);
+    assert_eq!(client.offer_count(&ticket_id), 0);
+    assert_eq!(client.owner_of(&ticket_id), b1);
+}
+
+#[test]
+fn max_offers_per_ticket_defaults_and_is_admin_configurable() {
+    let (env, client, _token, _token_asset, admin, _organizer) = setup();
+    assert_eq!(client.max_offers_per_ticket(), MAX_OFFERS_PER_TICKET);
+
+    client.set_max_offers_per_ticket(&admin, &3);
+    assert_eq!(client.max_offers_per_ticket(), 3);
+
+    assert_eq!(
+        client.try_set_max_offers_per_ticket(&admin, &0),
+        Err(Ok(Error::InvalidOfferLimit))
+    );
+    let stranger = Address::generate(&env);
+    assert_eq!(
+        client.try_set_max_offers_per_ticket(&stranger, &5),
+        Err(Ok(Error::NotAdmin))
+    );
+}

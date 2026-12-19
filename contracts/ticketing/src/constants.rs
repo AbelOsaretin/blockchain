@@ -78,6 +78,12 @@ pub const MAX_OWNER_HISTORY: u32 = 5;
 /// offer settlement.
 pub const MAX_ROYALTY_SPLITS: u32 = 8;
 
+/// Default maximum number of open offers allowed on a single ticket (issue
+/// #735). Bounds the persistent storage an actor can create by bidding on one
+/// ticket repeatedly. The admin can raise or lower this via
+/// `set_max_offers_per_ticket`.
+pub const MAX_OFFERS_PER_TICKET: u32 = 10;
+
 /// Stable lowercase labels for the optional common category vocabulary.
 /// **Note (Issue #497):** These constants are reference values only. The contract
 /// does NOT validate `Event.category` against them — the backend sends its own

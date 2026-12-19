@@ -58,6 +58,32 @@ pub struct TicketCheckedIn {
     #[topic]
     pub ticket_id: u64,
     pub organizer: Address,
+    /// Zone or gate the ticket entered, or `None` for a zone-less check-in.
+    pub zone: Option<String>,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+/// Emitted when an owner approves an operator to move a ticket (issue #741).
+/// SEP-50 specifies this event for standard compliance.
+pub struct Approval {
+    /// Ticket owner who granted the approval (topic).
+    #[topic]
+    pub owner: Address,
+    /// Operator approved to move the ticket.
+    pub operator: Address,
+    /// Ticket the approval applies to.
+    pub ticket_id: u64,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+/// Emitted when the organizer revokes a ticket (issue #738).
+/// Published by `revoke_ticket` and `revoke_batch` after the ticket is voided.
+pub struct TicketRevoked {
+    #[topic]
+    pub ticket_id: u64,
+    pub organizer: Address,
 }
 
 #[contractevent]
@@ -297,6 +323,21 @@ pub struct EventConfigChanged {
 
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
+/// Emitted when an organizer changes one tier setting (issue #740). `field`
+/// names the setting that changed, e.g. `price` or `capacity`, so indexers
+/// can track tier changes without re-reading the tier config.
+pub struct TierConfigChanged {
+    /// Event whose tier setting changed (topic).
+    #[topic]
+    pub event_id: u64,
+    /// Tier label whose setting changed.
+    pub tier: String,
+    /// Setting that changed, e.g. `price` or `metadata_uri`.
+    pub field: Symbol,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
 /// Emitted when a gift claim is created for a ticket (issue #325).
 /// Emitted by `create_gift_claim` after the claim is saved (issue #325).
 pub struct GiftClaimCreated {
@@ -471,4 +512,14 @@ pub struct TicketPassedOut {
     pub organizer: Address,
     /// Current re-entry count after this pass-out.
     pub reentry_count: u32,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+/// Emitted when a used ticket's record is permanently deleted (issue #739).
+/// Published by `burn_used_ticket` so indexers can drop local state.
+pub struct TicketBurned {
+    #[topic]
+    pub ticket_id: u64,
+    pub organizer: Address,
 }
