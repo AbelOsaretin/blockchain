@@ -55,6 +55,9 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
+      - name: Check contract spec matches documented API
+        run: scripts/check-spec.sh
+
       - name: Proptest
         env:
           PROPTEST_CASES: 64
@@ -86,14 +89,20 @@ jobs:
       - name: Install Stellar CLI
         uses: stellar/stellar-cli@v27.1.0
 
-      - name: Build optimized WASM
+      - name: Build contract WASM
         run: stellar contract build
 
-      - name: Check WASM size
+      - name: Optimize WASM
+        run: stellar contract optimize --wasm target/wasm32v1-none/release/stellar_tickets_ticketing.wasm
+
+      - name: Check optimized WASM size
         env:
-          WASM_MAX_BYTES: 524288
+          WASM_MAX_BYTES: 65536
         run: |
-          wasm_path="target/wasm32v1-none/release/stellar_tickets_ticketing.wasm"
+          wasm_path="target/wasm32v1-none/release/stellar_tickets_ticketing.optimized.wasm"
+          if [ ! -f "$wasm_path" ]; then
+            wasm_path="target/wasm32v1-none/release/stellar_tickets_ticketing.wasm"
+          fi
           wasm_size=$(stat -c%s "$wasm_path")
           echo "WASM size: ${wasm_size} bytes (limit: ${WASM_MAX_BYTES} bytes)"
           test "$wasm_size" -le "$WASM_MAX_BYTES"
