@@ -4672,10 +4672,14 @@ impl TicketingContract {
         Ok(())
     }
 
-    pub fn is_on_allowlist(env: Env, event_id: u64, member: Address) -> bool {
+    fn has_allowlist_member(env: &Env, event_id: u64, member: &Address) -> bool {
         env.storage()
             .persistent()
-            .has(&DataKey::AllowlistMember(event_id, member))
+            .has(&DataKey::AllowlistMember(event_id, member.clone()))
+    }
+
+    pub fn is_on_allowlist(env: Env, event_id: u64, member: Address) -> bool {
+        Self::has_allowlist_member(&env, event_id, &member)
     }
 
     fn enforce_presale_rules(
@@ -4691,14 +4695,8 @@ impl TicketingContract {
             // Issue #451: enforce the allowlist whenever now < presale_ends,
             // not just during the presale window. This ensures non-allowlisted
             // buyers cannot purchase before the presale opens.
-            if now < presale_ends {
-                let on_allowlist = env
-                    .storage()
-                    .persistent()
-                    .has(&DataKey::AllowlistMember(event_id, buyer.clone()));
-                if !on_allowlist {
-                    return Err(Error::NotOnAllowlist);
-                }
+            if now < presale_ends && !Self::has_allowlist_member(env, event_id, buyer) {
+                return Err(Error::NotOnAllowlist);
             }
         }
         Ok(())
