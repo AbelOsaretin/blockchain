@@ -2982,8 +2982,8 @@ impl TicketingContract {
     /// this after `ends_at`. The highest bidder receives the ticket, and the
     /// contract pays the royalty and the seller's share out of the bid it holds.
     /// With no bids the ticket goes back to valid. If the ticket was revoked
-    /// while the auction ran, the highest bid is refunded and the ticket stays
-    /// revoked.
+    /// while the auction ran, or the event was cancelled, the highest bid is
+    /// refunded and no ticket moves (issue #682).
     ///
     /// # Errors
     ///
@@ -2997,10 +2997,12 @@ impl TicketingContract {
             return Err(Error::AuctionNotEnded);
         }
         let event = Self::get_event_inner(&env, ticket.event_id)?;
-        Self::ensure_not_cancelled(&event)?;
         let token_address = Self::payment_token_for_event(&env, &event)?;
         let bid = auction.highest_bid;
         let listed = ticket.status == TicketStatus::Resale;
+        // A cancelled event cannot settle into a sale; settlement still runs so
+        // escrowed bids are returned instead of remaining locked (issue #682).
+        let cancelled = event.cancelled;
 
         // --- effects: close the auction and settle the ticket before any transfer. ---
         env.storage()
@@ -3008,7 +3010,7 @@ impl TicketingContract {
             .remove(&DataKey::Auction(ticket_id));
         Self::adjust_resale_funds(&env, &auction.token, -bid);
         match &auction.highest_bidder {
-            Some(winner) if listed => {
+            Some(winner) if listed && !cancelled => {
                 let seller = ticket.owner.clone();
                 let fee_bps = Self::platform_fee_bps_internal(&env);
                 let (royalty, platform_fee, seller_amount) =
@@ -3061,12 +3063,18 @@ impl TicketingContract {
                 // .publish(&env);
             }
             Some(bidder) => {
-                // Revoked while bidding ran: no ticket moves, so return the bid.
+                // Revoked while bidding ran, or the event was cancelled: no
+                // ticket moves, so return the bid (issue #682).
                 token::Client::new(&env, &auction.token).transfer(
                     &env.current_contract_address(),
                     bidder,
                     &bid,
                 );
+                if listed {
+                    ticket.status = TicketStatus::Valid;
+                    ticket.resale_price = 0;
+                    Self::save_ticket(&env, ticket_id, &ticket);
+                }
             }
             None if listed => {
                 ticket.status = TicketStatus::Valid;

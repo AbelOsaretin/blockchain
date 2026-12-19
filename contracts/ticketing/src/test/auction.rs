@@ -274,3 +274,25 @@ fn revoking_a_ticket_mid_auction_refunds_the_highest_bid() {
     assert_eq!(token.balance(&bidder), 1_000);
     assert_eq!(token.balance(&client.address), 0);
 }
+
+#[test]
+fn cancelling_the_event_mid_auction_refunds_the_highest_bid() {
+    let (env, client, token, token_asset, _admin, organizer) = setup();
+    make_event(&env, &client, &organizer, 1);
+    let seller = Address::generate(&env);
+    let bidder = Address::generate(&env);
+    mint_tokens(&token_asset, &bidder, 1_000);
+    let ticket_id = auctioned_ticket(&env, &client, &organizer, &seller);
+    client.place_bid(&bidder, &ticket_id, &600);
+    assert_eq!(token.balance(&bidder), 400);
+
+    client.cancel_event(&organizer, &1);
+    env.ledger().set_timestamp(AUCTION_END);
+    client.settle_auction(&ticket_id);
+
+    // No ticket moves and the escrowed bid is returned to the bidder.
+    assert_eq!(client.get_ticket(&ticket_id).status, TicketStatus::Valid);
+    assert_eq!(client.owner_of(&ticket_id), seller);
+    assert_eq!(token.balance(&bidder), 1_000);
+    assert_eq!(token.balance(&client.address), 0);
+}
