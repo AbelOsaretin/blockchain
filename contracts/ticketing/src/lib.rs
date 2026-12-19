@@ -19,14 +19,14 @@ use constants::{LEDGER_BUMP, LEDGER_THRESHOLD, MAX_COLLECTION_SYMBOL_LEN};
 pub use error::Error;
 pub use events::{
     AdminProposed, AdminTransferred, AllowlistMembersAdded, AllowlistMembersRemoved,
-    AuctionSettled, AuctionStarted, BidPlaced, CheckInSignerAdded, CheckInSignerRemoved,
+    Approval, AuctionSettled, AuctionStarted, BidPlaced, CheckInSignerAdded, CheckInSignerRemoved,
     ContractInitialized, ContractPaused, ContractUnpaused, ContractUpgraded, EventCancelled,
     EventConfigChanged, EventCreated, GiftClaimCreated, GiftClaimed, ListingCancelled,
     ListingDelisted, OfferAccepted, OfferCancelled, OfferMade, OrganizerApproved, OrganizerRevoked,
     PaymentTokenChanged, PaymentTokenProposed, PlatformFeeUpdated, PrimarySale,
     PurchaseThrottleUpdated, TicketCheckedIn, TicketIssued, TicketListed, TicketPassedOut,
     TicketRefunded, TicketResold, TicketTransferred, TicketUsesChanged, TicketValidityChanged,
-    TierCapacitySet, TierPerksSet, TierPriceSet, TierZonesSet,
+    TierCapacitySet, TierConfigChanged, TierPerksSet, TierPriceSet, TierZonesSet,
 };
 pub use types::{
     Auction, Category, DataKey, Event, EventParams, EventSalesSummary, GiftClaim, Offer,
@@ -951,6 +951,8 @@ impl TicketingContract {
         env.storage()
             .persistent()
             .extend_ttl(&key, LEDGER_THRESHOLD, LEDGER_BUMP);
+        // Issue #740: indexers track tier config changes uniformly.
+        Self::publish_tier_config_changed(&env, event_id, &tier, "price");
         Self::register_tier(&env, event_id, &tier);
         // Issue #514: price changes must be auditable, so publish each one.
         TierPriceSet {
@@ -1002,6 +1004,8 @@ impl TicketingContract {
             }
             None => env.storage().persistent().remove(&key),
         }
+        // Issue #740: indexers track tier config changes uniformly.
+        Self::publish_tier_config_changed(&env, event_id, &tier, "capacity");
         Self::register_tier(&env, event_id, &tier);
         // Issue #515: publish every capacity change, including removal (`cap: None`).
         TierCapacitySet {
@@ -1660,6 +1664,8 @@ impl TicketingContract {
                 .persistent()
                 .extend_ttl(&key, LEDGER_THRESHOLD, LEDGER_BUMP);
         }
+        // Issue #740: indexers track tier config changes uniformly.
+        Self::publish_tier_config_changed(&env, event_id, &tier, "zones");
         // Issue #515: publish every zone change, including a cleared list.
         TierZonesSet {
             event_id,
@@ -1712,6 +1718,8 @@ impl TicketingContract {
                 .persistent()
                 .extend_ttl(&key, LEDGER_THRESHOLD, LEDGER_BUMP);
         }
+        // Issue #740: indexers track tier config changes uniformly.
+        Self::publish_tier_config_changed(&env, event_id, &tier, "perks");
         // Issue #515: publish every perk change, including a cleared list.
         TierPerksSet {
             event_id,
@@ -1752,7 +1760,7 @@ impl TicketingContract {
         organizer.require_auth();
         Self::require_organizer(&env, event_id, &organizer)?;
         Self::validate_label(&tier, MAX_TICKET_LABEL_LEN)?;
-        let key = DataKey::TierMetadataUri(event_id, tier);
+        let key = DataKey::TierMetadataUri(event_id, tier.clone());
         match uri {
             Some(uri) => {
                 Self::validate_label(&uri, MAX_METADATA_URI_LEN)?;
@@ -1763,6 +1771,8 @@ impl TicketingContract {
             }
             None => env.storage().persistent().remove(&key),
         }
+        // Issue #740: indexers track tier config changes uniformly.
+        Self::publish_tier_config_changed(&env, event_id, &tier, "metadata_uri");
         Ok(())
     }
 
@@ -2082,6 +2092,7 @@ impl TicketingContract {
             TicketCheckedIn {
                 ticket_id,
                 organizer: organizer.clone(),
+                zone: None,
             }
             .publish(&env);
         }
@@ -3219,6 +3230,16 @@ impl TicketingContract {
                     to: winner.clone(),
                 }
                 .publish(&env);
+                // Issue #743: auction sales carry the same resale split as buy_resale.
+                TicketResold {
+                    ticket_id,
+                    seller: seller.clone(),
+                    buyer: winner.clone(),
+                    price: bid,
+                    royalty,
+                    platform_fee,
+                }
+                .publish(&env);
                 AuctionSettled {
                     ticket_id,
                     seller,
@@ -3418,6 +3439,16 @@ impl TicketingContract {
             to: buyer.clone(),
         }
         .publish(&env);
+        // Issue #743: accepted offers carry the same resale split as buy_resale.
+        TicketResold {
+            ticket_id,
+            seller: owner.clone(),
+            buyer: buyer.clone(),
+            price: offer.amount,
+            royalty,
+            platform_fee,
+        }
+        .publish(&env);
         OfferAccepted {
             ticket_id,
             seller: owner,
@@ -3560,6 +3591,13 @@ impl TicketingContract {
         env.storage()
             .persistent()
             .extend_ttl(&key, LEDGER_THRESHOLD, LEDGER_BUMP);
+        // Issue #741: SEP-50 specifies an Approval event for operator approvals.
+        Approval {
+            owner,
+            operator,
+            ticket_id,
+        }
+        .publish(&env);
         Ok(())
     }
 
@@ -3716,8 +3754,8 @@ impl TicketingContract {
         if ticket.status == TicketStatus::Resale {
             return Err(Error::ResaleListingActive);
         }
-        if let Some(zone) = zone {
-            Self::ensure_zone_allowed(env, ticket.event_id, &ticket.tier, &zone)?;
+        if let Some(ref zone) = zone {
+            Self::ensure_zone_allowed(env, ticket.event_id, &ticket.tier, zone)?;
         }
         Self::consume_use(env, ticket_id, &mut ticket);
         ticket.resale_price = 0;
@@ -3726,6 +3764,7 @@ impl TicketingContract {
         TicketCheckedIn {
             ticket_id,
             organizer: signer.clone(),
+            zone,
         }
         .publish(env);
         Ok(())
@@ -3854,6 +3893,16 @@ impl TicketingContract {
     fn publish_config_changed(env: &Env, event_id: u64, field: &str) {
         EventConfigChanged {
             event_id,
+            field: Symbol::new(env, field),
+        }
+        .publish(env);
+    }
+
+    /// Publishes `TierConfigChanged` for one tier setting (issue #740).
+    fn publish_tier_config_changed(env: &Env, event_id: u64, tier: &String, field: &str) {
+        TierConfigChanged {
+            event_id,
+            tier: tier.clone(),
             field: Symbol::new(env, field),
         }
         .publish(env);

@@ -58,6 +58,22 @@ pub struct TicketCheckedIn {
     #[topic]
     pub ticket_id: u64,
     pub organizer: Address,
+    /// Zone or gate the ticket entered, or `None` for a zone-less check-in.
+    pub zone: Option<String>,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+/// Emitted when an owner approves an operator to move a ticket (issue #741).
+/// SEP-50 specifies this event for standard compliance.
+pub struct Approval {
+    /// Ticket owner who granted the approval (topic).
+    #[topic]
+    pub owner: Address,
+    /// Operator approved to move the ticket.
+    pub operator: Address,
+    /// Ticket the approval applies to.
+    pub ticket_id: u64,
 }
 
 #[contractevent]
@@ -292,6 +308,21 @@ pub struct TierPriceSet {
 pub struct EventConfigChanged {
     #[topic]
     pub event_id: u64,
+    pub field: Symbol,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+/// Emitted when an organizer changes one tier setting (issue #740). `field`
+/// names the setting that changed, e.g. `price` or `capacity`, so indexers
+/// can track tier changes without re-reading the tier config.
+pub struct TierConfigChanged {
+    /// Event whose tier setting changed (topic).
+    #[topic]
+    pub event_id: u64,
+    /// Tier label whose setting changed.
+    pub tier: String,
+    /// Setting that changed, e.g. `price` or `metadata_uri`.
     pub field: Symbol,
 }
 
