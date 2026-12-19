@@ -1023,7 +1023,8 @@ impl TicketingContract {
             return Err(Error::PriceChanged);
         }
         Self::reserve_tier_capacity(&env, event_id, &tier, 1)?;
-        let token_client = token::Client::new(&env, &Self::payment_token_for_event(&env, &event)?);
+        let token_address = Self::payment_token_for_event(&env, &event)?;
+        let token_client = token::Client::new(&env, &token_address);
         // The platform fee goes to the admin straight from the buyer. The
         // organizer's share is what escrow holds or the organizer receives, so
         // the escrow total still matches the proceeds owed to the organizer (issue #104).
@@ -1039,7 +1040,6 @@ impl TicketingContract {
         }
         if proceeds > 0 {
             if event.escrow_enabled {
-                let token_address = Self::payment_token_for_event(&env, &event)?;
                 token_client.transfer(&buyer, env.current_contract_address(), &proceeds);
                 event.escrow_balance += proceeds;
                 let current_escrow = env
