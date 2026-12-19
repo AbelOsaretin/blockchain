@@ -482,3 +482,13 @@ pub struct TicketPassedOut {
     /// Current re-entry count after this pass-out.
     pub reentry_count: u32,
 }
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+/// Emitted when a used ticket's record is permanently deleted (issue #739).
+/// Published by `burn_used_ticket` so indexers can drop local state.
+pub struct TicketBurned {
+    #[topic]
+    pub ticket_id: u64,
+    pub organizer: Address,
+}

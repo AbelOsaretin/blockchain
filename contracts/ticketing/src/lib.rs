@@ -24,9 +24,10 @@ pub use events::{
     EventConfigChanged, EventCreated, GiftClaimCreated, GiftClaimed, ListingCancelled,
     ListingDelisted, OfferAccepted, OfferCancelled, OfferMade, OrganizerApproved, OrganizerRevoked,
     PaymentTokenChanged, PaymentTokenProposed, PlatformFeeUpdated, PrimarySale,
-    PurchaseThrottleUpdated, TicketCheckedIn, TicketIssued, TicketListed, TicketPassedOut,
-    TicketRefunded, TicketResold, TicketRevoked, TicketTransferred, TicketUsesChanged,
-    TicketValidityChanged, TierCapacitySet, TierPerksSet, TierPriceSet, TierZonesSet,
+    PurchaseThrottleUpdated, TicketBurned, TicketCheckedIn, TicketIssued, TicketListed,
+    TicketPassedOut, TicketRefunded, TicketResold, TicketRevoked, TicketTransferred,
+    TicketUsesChanged, TicketValidityChanged, TierCapacitySet, TierPerksSet, TierPriceSet,
+    TierZonesSet,
 };
 pub use types::{
     Auction, Category, DataKey, Event, EventParams, GiftClaim, Offer, PendingPaymentToken,
@@ -2215,6 +2216,11 @@ impl TicketingContract {
             .persistent()
             .remove(&DataKey::TicketValidity(ticket_id));
         Self::remove_gift_claim(&env, ticket_id);
+        TicketBurned {
+            ticket_id,
+            organizer,
+        }
+        .publish(&env);
         Ok(())
     }
 
