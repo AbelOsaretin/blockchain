@@ -2028,6 +2028,7 @@ impl TicketingContract {
         ticket_id: u64,
         seat: String,
     ) -> Result<(), Error> {
+        Self::extend_instance_ttl(&env);
         organizer.require_auth();
         Self::require_not_paused(&env)?;
         let mut ticket = Self::get_ticket_inner(&env, ticket_id)?;
