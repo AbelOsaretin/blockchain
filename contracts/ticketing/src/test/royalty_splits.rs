@@ -14,7 +14,7 @@ fn list_sample_ticket(
     seller: &Address,
 ) -> u64 {
     let ticket_id = issue_sample_ticket(env, client, organizer, 1, seller, 1_000);
-    client.list_for_resale(seller, &ticket_id, &1_100i128);
+    client.list_for_resale(seller, &ticket_id, &1_100i128, &None);
     ticket_id
 }
 

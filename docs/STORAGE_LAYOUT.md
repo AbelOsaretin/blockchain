@@ -93,6 +93,7 @@ in [`GLOSSARY.md`](GLOSSARY.md#ticket-lifecycle-states).
 | `Offer(id, buyer)`      | `Offer`                      | `make_offer`                                       | `accept_offer`, `cancel_offer`                           |
 | `TicketApproval(id)`    | `Address`                    | `approve`, `extend_ticket_ttl`                     | any owner change, burn, `revoke_approval`                |
 | `GiftClaim(id)`         | `GiftClaim`                  | `create_gift_claim`                                | claim, transfer, check-in, revoke, list                  |
+| `ListingExpiry(id)`     | `u64`                        | `list_for_resale` with an expiry                   | listing ends (cancel, sale, expiry) via `save_ticket`    |
 
 ### Owner index (issue #111)
 

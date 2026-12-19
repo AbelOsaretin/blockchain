@@ -920,7 +920,7 @@ fn check_in_rejects_resale_listed_ticket() {
         &String::from_str(&env, "1"),
         &1_000i128,
     );
-    client.list_for_resale(&buyer, &ticket_id, &1_100i128);
+    client.list_for_resale(&buyer, &ticket_id, &1_100i128, &None);
     assert_eq!(client.get_ticket(&ticket_id).resale_price, 1_100);
 
     let result = client.try_check_in(&organizer, &ticket_id);
@@ -1005,7 +1005,7 @@ fn check_in_batch_rejects_resale_listed_tickets() {
         &String::from_str(&env, "2"),
         &1_000i128,
     );
-    client.list_for_resale(&buyer, &t1, &1_100i128);
+    client.list_for_resale(&buyer, &t1, &1_100i128, &None);
 
     let mut batch = Vec::new(&env);
     batch.push_back(t1);
@@ -1122,7 +1122,7 @@ fn revoke_permanently_blocks_resale_actions() {
     );
 
     client.revoke_ticket(&organizer, &ticket_id);
-    let result = client.try_list_for_resale(&buyer, &ticket_id, &1_100i128);
+    let result = client.try_list_for_resale(&buyer, &ticket_id, &1_100i128, &None);
     assert_eq!(result, Err(Ok(Error::Revoked)));
 }
 
@@ -1140,7 +1140,7 @@ fn revoke_with_refund_returns_payment_to_owner() {
         &String::from_str(&env, "GA"),
         &String::from_str(&env, "1"),
     );
-    client.list_for_resale(&buyer, &ticket_id, &2_400i128);
+    client.list_for_resale(&buyer, &ticket_id, &2_400i128, &None);
 
     assert_eq!(token.balance(&organizer), 2_000);
     assert_eq!(token.balance(&buyer), 8_000);
@@ -1422,7 +1422,7 @@ fn revoke_ticket_clears_the_resale_listing_data() {
         &1_000i128,
     );
 
-    client.list_for_resale(&buyer, &ticket_id, &1_200i128);
+    client.list_for_resale(&buyer, &ticket_id, &1_200i128, &None);
     let listed = client.get_ticket(&ticket_id);
     assert_eq!(listed.status, TicketStatus::Resale);
     assert_eq!(listed.resale_price, 1_200);

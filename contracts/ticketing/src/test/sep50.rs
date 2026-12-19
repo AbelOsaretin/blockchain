@@ -104,7 +104,7 @@ fn balance_moves_with_a_resale_purchase() {
     let seller = Address::generate(&env);
     let buyer = Address::generate(&env);
     let ticket_id = issue_sample_ticket(&env, &client, &organizer, 1, &seller, 1_000);
-    client.list_for_resale(&seller, &ticket_id, &1_000i128);
+    client.list_for_resale(&seller, &ticket_id, &1_000i128, &None);
     mint_tokens(&token_asset, &buyer, 5_000);
 
     client.buy_resale(&buyer, &ticket_id);
@@ -133,7 +133,7 @@ fn listing_for_resale_does_not_change_the_balance() {
     let owner = Address::generate(&env);
     let ticket_id = issue_sample_ticket(&env, &client, &organizer, 1, &owner, 1_000);
 
-    client.list_for_resale(&owner, &ticket_id, &1_000i128);
+    client.list_for_resale(&owner, &ticket_id, &1_000i128, &None);
     assert_eq!(client.balance(&owner), 1);
 }
 

@@ -14,7 +14,7 @@ fn organizer_delist_returns_a_listed_ticket_to_valid_under_its_owner() {
     make_event(&env, &client, &organizer, 1);
     let owner = Address::generate(&env);
     let ticket_id = issue_sample_ticket(&env, &client, &organizer, 1, &owner, 1_000);
-    client.list_for_resale(&owner, &ticket_id, &1_100);
+    client.list_for_resale(&owner, &ticket_id, &1_100, &None);
 
     client.organizer_delist(&organizer, &ticket_id);
 
@@ -30,7 +30,7 @@ fn delisted_ticket_is_no_longer_cancellable_as_a_listing() {
     make_event(&env, &client, &organizer, 1);
     let owner = Address::generate(&env);
     let ticket_id = issue_sample_ticket(&env, &client, &organizer, 1, &owner, 1_000);
-    client.list_for_resale(&owner, &ticket_id, &1_100);
+    client.list_for_resale(&owner, &ticket_id, &1_100, &None);
     client.organizer_delist(&organizer, &ticket_id);
 
     assert_eq!(
@@ -49,7 +49,7 @@ fn delisting_publishes_listing_delisted() {
     make_event(&env, &client, &organizer, 1);
     let owner = Address::generate(&env);
     let ticket_id = issue_sample_ticket(&env, &client, &organizer, 1, &owner, 1_000);
-    client.list_for_resale(&owner, &ticket_id, &1_100);
+    client.list_for_resale(&owner, &ticket_id, &1_100, &None);
 
     client.organizer_delist(&organizer, &ticket_id);
 
@@ -74,7 +74,7 @@ fn only_the_event_organizer_can_delist() {
     make_event(&env, &client, &organizer, 1);
     let owner = Address::generate(&env);
     let ticket_id = issue_sample_ticket(&env, &client, &organizer, 1, &owner, 1_000);
-    client.list_for_resale(&owner, &ticket_id, &1_100);
+    client.list_for_resale(&owner, &ticket_id, &1_100, &None);
 
     assert_eq!(
         client.try_organizer_delist(&owner, &ticket_id),
@@ -113,7 +113,7 @@ fn delisting_works_after_the_resale_cutoff() {
     let owner = Address::generate(&env);
     let ticket_id = issue_sample_ticket(&env, &client, &organizer, 1, &owner, 1_000);
     env.ledger().set_timestamp(9_799);
-    client.list_for_resale(&owner, &ticket_id, &1_100);
+    client.list_for_resale(&owner, &ticket_id, &1_100, &None);
 
     env.ledger().set_timestamp(9_800);
     client.organizer_delist(&organizer, &ticket_id);
@@ -127,7 +127,7 @@ fn delisting_works_on_a_cancelled_event() {
     make_event(&env, &client, &organizer, 1);
     let owner = Address::generate(&env);
     let ticket_id = issue_sample_ticket(&env, &client, &organizer, 1, &owner, 1_000);
-    client.list_for_resale(&owner, &ticket_id, &1_100);
+    client.list_for_resale(&owner, &ticket_id, &1_100, &None);
     client.cancel_event(&organizer, &1);
 
     client.organizer_delist(&organizer, &ticket_id);

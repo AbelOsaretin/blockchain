@@ -111,7 +111,7 @@ pub enum Error {
     GiftClaimExpired = 24,
     /// The supplied gift secret does not match the stored hash.
     InvalidSecret = 25,
-    /// The gift claim expiry is not in the future.
+    /// The supplied expiry (gift claim or resale listing) is not in the future.
     InvalidExpiry = 26,
 
     // ------------------------------------------------------------------

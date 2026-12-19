@@ -28,7 +28,7 @@ fn scanner_tracks_listing_transfer_revocation_and_check_in() {
     assert!(scan(&env, &client, id, &owner));
     assert!(scan_status(&env, &client, id));
     assert!(!scan(&env, &client, id, &recipient));
-    client.list_for_resale(&owner, &id, &1_100);
+    client.list_for_resale(&owner, &id, &1_100, &None);
     assert!(!scan(&env, &client, id, &owner));
     assert!(!scan_status(&env, &client, id));
     client.cancel_resale(&owner, &id);

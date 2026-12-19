@@ -479,7 +479,12 @@ pub enum DataKey {
     /// Instance storage, so it shares the contract's TTL.
     CollectionName,
     /// Collection symbol returned by SEP-50 `symbol`, set by the admin (issue #505).
+    /// Instance storage, so it shares the contract's TTL.
     CollectionSymbol,
+    /// Optional resale-listing expiry, keyed by ticket id (issue #731). Once
+    /// the timestamp passes, the listing returns the ticket to `Valid`.
+    /// Absent means the listing stays live until cancelled or the resale cutoff.
+    ListingExpiry(u64),
 }
 
 // Keep the persistent encoding beside the public and stored ticket types.

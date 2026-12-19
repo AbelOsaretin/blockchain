@@ -2215,17 +2215,28 @@ impl TicketingContract {
     /// integer division (truncating toward zero / rounding down). When the
     /// intermediate product is not evenly divisible by 10_000, fractional
     /// amounts round down so the effective cap never exceeds the nominal cap.
+    ///
+    /// `listing_expires_at` is an optional ledger timestamp after which the
+    /// listing automatically returns the ticket to `Valid` (issue #731),
+    /// keeping stale listings off the marketplace. `None` leaves the listing
+    /// live until it is cancelled or the resale cutoff closes it.
     pub fn list_for_resale(
         env: Env,
         owner: Address,
         ticket_id: u64,
         price: i128,
+        listing_expires_at: Option<u64>,
     ) -> Result<(), Error> {
         Self::extend_instance_ttl(&env);
         owner.require_auth();
         Self::require_not_paused(&env)?;
         if price <= 0 {
             return Err(Error::InvalidPrice);
+        }
+        if let Some(expires) = listing_expires_at {
+            if expires <= env.ledger().timestamp() {
+                return Err(Error::InvalidExpiry);
+            }
         }
         let mut ticket = Self::get_ticket_inner(&env, ticket_id)?;
         if ticket.owner != owner {
@@ -2244,6 +2255,7 @@ impl TicketingContract {
         ticket.resale_price = price;
         Self::remove_gift_claim(&env, ticket_id);
         Self::save_ticket(&env, ticket_id, &ticket);
+        Self::set_listing_expiry(&env, ticket_id, listing_expires_at);
         TicketListed {
             ticket_id,
             owner,
@@ -3572,7 +3584,19 @@ impl TicketingContract {
             .persistent()
             .get(&DataKey::Ticket(ticket_id))
             .ok_or(Error::TicketNotFound)?;
-        StoredTicket::unpack(stored)
+        let mut ticket = StoredTicket::unpack(stored)?;
+        // Issue #731: an expired resale listing returns the ticket to Valid so
+        // stale listings leave the marketplace. Auctions are unaffected because
+        // they hold `resale_price == 0`.
+        if ticket.status == TicketStatus::Resale
+            && ticket.resale_price > 0
+            && Self::listing_expired(env, ticket_id)
+        {
+            ticket.status = TicketStatus::Valid;
+            ticket.resale_price = 0;
+            Self::save_ticket(env, ticket_id, &ticket);
+        }
+        Ok(ticket)
     }
 
     fn increment_tickets_issued(env: &Env, event_id: u64, amount: u64) {
@@ -3808,6 +3832,42 @@ impl TicketingContract {
         env.storage()
             .persistent()
             .extend_ttl(&key, LEDGER_THRESHOLD, LEDGER_BUMP);
+        // A ticket that is no longer a live fixed-price listing has no expiry.
+        if ticket.status != TicketStatus::Resale || ticket.resale_price == 0 {
+            env.storage()
+                .persistent()
+                .remove(&DataKey::ListingExpiry(ticket_id));
+        }
+    }
+
+    /// Records or clears the optional expiry of a fixed-price resale listing
+    /// (issue #731).
+    fn set_listing_expiry(env: &Env, ticket_id: u64, listing_expires_at: Option<u64>) {
+        let key = DataKey::ListingExpiry(ticket_id);
+        match listing_expires_at {
+            Some(expires) => {
+                env.storage().persistent().set(&key, &expires);
+                env.storage()
+                    .persistent()
+                    .extend_ttl(&key, LEDGER_THRESHOLD, LEDGER_BUMP);
+            }
+            None => {
+                env.storage().persistent().remove(&key);
+            }
+        }
+    }
+
+    /// True when a fixed-price listing's `listing_expires_at` has passed
+    /// (issue #731). Listings without an expiry never expire this way.
+    fn listing_expired(env: &Env, ticket_id: u64) -> bool {
+        match env
+            .storage()
+            .persistent()
+            .get::<_, u64>(&DataKey::ListingExpiry(ticket_id))
+        {
+            Some(expires_at) => env.ledger().timestamp() >= expires_at,
+            None => false,
+        }
     }
 
     /// Moves a ticket to `to` after checking that `from` owns it. Shared by

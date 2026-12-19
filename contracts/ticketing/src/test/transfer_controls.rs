@@ -44,10 +44,10 @@ fn resale_price_floor_is_enforced_when_configured() {
     );
 
     assert_eq!(
-        client.try_list_for_resale(&owner, &ticket_id, &1_099i128),
+        client.try_list_for_resale(&owner, &ticket_id, &1_099i128, &None),
         Err(Ok(Error::ResalePriceBelowFloor))
     );
-    client.list_for_resale(&owner, &ticket_id, &1_100i128);
+    client.list_for_resale(&owner, &ticket_id, &1_100i128, &None);
 }
 
 #[test]

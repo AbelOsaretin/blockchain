@@ -153,7 +153,7 @@ fn buy_resale_stays_under_cost_thresholds() {
         &String::from_str(&env, "unassigned"),
         &1_000i128,
     );
-    client.list_for_resale(&seller, &ticket_id, &1_100i128);
+    client.list_for_resale(&seller, &ticket_id, &1_100i128, &None);
     token_asset.mint(&buyer, &10_000i128);
 
     client.buy_resale(&buyer, &ticket_id);

@@ -29,10 +29,10 @@ fn resale_listing_rejects_prices_above_cap() {
         &1_000i128,
     );
 
-    let too_high = client.try_list_for_resale(&buyer, &ticket_id, &1_201i128);
+    let too_high = client.try_list_for_resale(&buyer, &ticket_id, &1_201i128, &None);
     assert_eq!(too_high, Err(Ok(Error::ResalePriceExceedsCap)));
 
-    client.list_for_resale(&buyer, &ticket_id, &1_200i128);
+    client.list_for_resale(&buyer, &ticket_id, &1_200i128, &None);
     let ticket = client.get_ticket(&ticket_id);
     assert_eq!(ticket.status, TicketStatus::Resale);
     assert_eq!(ticket.resale_price, 1_200);
@@ -52,7 +52,7 @@ fn resale_price_exactly_at_the_face_value_cap_is_allowed() {
         &1_000i128,
     );
 
-    client.list_for_resale(&buyer, &ticket_id, &1_200i128);
+    client.list_for_resale(&buyer, &ticket_id, &1_200i128, &None);
     assert_eq!(
         client.verify_ticket(&ticket_id).status,
         TicketStatus::Resale
@@ -74,7 +74,7 @@ fn list_for_resale_rejects_a_zero_price() {
         &String::from_str(&env, "1"),
         &1_000i128,
     );
-    let result = client.try_list_for_resale(&buyer, &ticket_id, &0i128);
+    let result = client.try_list_for_resale(&buyer, &ticket_id, &0i128, &None);
     assert_eq!(result, Err(Ok(Error::InvalidPrice)));
 }
 
@@ -99,7 +99,7 @@ fn list_for_resale_rejects_a_used_ticket() {
     client.check_in(&organizer, &ticket_id);
     assert_eq!(client.get_ticket(&ticket_id).status, TicketStatus::Used);
 
-    let result = client.try_list_for_resale(&owner, &ticket_id, &1_100i128);
+    let result = client.try_list_for_resale(&owner, &ticket_id, &1_100i128, &None);
     assert_eq!(result, Err(Ok(Error::AlreadyUsed)));
     // Rejected before any resale state was written.
     let ticket = client.get_ticket(&ticket_id);
@@ -121,7 +121,7 @@ fn list_for_resale_rejects_a_non_owner() {
         &String::from_str(&env, "1"),
         &1_000i128,
     );
-    let result = client.try_list_for_resale(&not_owner, &ticket_id, &1_100i128);
+    let result = client.try_list_for_resale(&not_owner, &ticket_id, &1_100i128, &None);
     assert_eq!(result, Err(Ok(Error::NotOwner)));
 }
 
@@ -138,7 +138,7 @@ fn cancel_resale_returns_a_ticket_to_valid() {
         &String::from_str(&env, "1"),
         &1_000i128,
     );
-    client.list_for_resale(&seller, &ticket_id, &1_100i128);
+    client.list_for_resale(&seller, &ticket_id, &1_100i128, &None);
     client.cancel_resale(&seller, &ticket_id);
 
     let ticket = client.get_ticket(&ticket_id);
@@ -178,7 +178,7 @@ fn buy_resale_splits_royalty_and_transfers_ownership() {
         &String::from_str(&env, "unassigned"),
         &1_000i128,
     );
-    client.list_for_resale(&seller, &ticket_id, &1_100i128);
+    client.list_for_resale(&seller, &ticket_id, &1_100i128, &None);
 
     token_asset.mint(&buyer, &10_000i128);
     client.buy_resale(&buyer, &ticket_id);
@@ -204,7 +204,7 @@ fn buy_resale_does_not_increment_tickets_issued() {
     let ticket_id = issue_sample_ticket(&env, &client, &organizer, 1, &seller, 1_000);
     let tickets_issued_before_resale = client.get_event(&1).tickets_issued;
 
-    client.list_for_resale(&seller, &ticket_id, &1_100);
+    client.list_for_resale(&seller, &ticket_id, &1_100, &None);
     token_asset.mint(&buyer, &1_100);
     client.buy_resale(&buyer, &ticket_id);
 
@@ -245,7 +245,7 @@ fn buy_resale_with_zero_royalty_pays_the_seller_in_full() {
         &String::from_str(&env, "1"),
         &1_000i128,
     );
-    client.list_for_resale(&seller, &ticket_id, &1_100i128);
+    client.list_for_resale(&seller, &ticket_id, &1_100i128, &None);
 
     token_asset.mint(&buyer, &10_000i128);
     client.buy_resale(&buyer, &ticket_id);
@@ -290,7 +290,7 @@ fn buy_resale_rejects_a_buyer_who_cannot_afford_the_full_price() {
         &String::from_str(&env, "unassigned"),
         &1_000i128,
     );
-    client.list_for_resale(&seller, &ticket_id, &1_100i128);
+    client.list_for_resale(&seller, &ticket_id, &1_100i128, &None);
 
     // 5% of 1_100 is 55: enough for the royalty transfer, far short of 1_100.
     token_asset.mint(&buyer, &55i128);
@@ -336,7 +336,7 @@ fn buy_resale_rejects_a_buyer_who_is_one_unit_short() {
         &String::from_str(&env, "unassigned"),
         &1_000i128,
     );
-    client.list_for_resale(&seller, &ticket_id, &1_100i128);
+    client.list_for_resale(&seller, &ticket_id, &1_100i128, &None);
 
     token_asset.mint(&buyer, &1_099i128);
     assert!(client.try_buy_resale(&buyer, &ticket_id).is_err());
@@ -369,7 +369,7 @@ fn buy_resale_rejects_a_buyer_with_no_balance() {
         &String::from_str(&env, "unassigned"),
         &1_000i128,
     );
-    client.list_for_resale(&seller, &ticket_id, &1_100i128);
+    client.list_for_resale(&seller, &ticket_id, &1_100i128, &None);
 
     assert!(client.try_buy_resale(&buyer, &ticket_id).is_err());
 
@@ -423,7 +423,7 @@ fn transferring_a_resale_listed_ticket_clears_the_listing_state() {
         &String::from_str(&env, "1"),
         &1_000i128,
     );
-    client.list_for_resale(&seller, &ticket_id, &1_100i128);
+    client.list_for_resale(&seller, &ticket_id, &1_100i128, &None);
     let listed = client.get_ticket(&ticket_id);
     assert_eq!(listed.status, TicketStatus::Resale);
     assert_eq!(listed.resale_price, 1_100);
@@ -458,7 +458,7 @@ fn resale_listing_invalidates_an_existing_gift_claim() {
     let secret_hash = env.crypto().sha256(&secret_bytes).to_bytes();
 
     client.create_gift_claim(&owner, &ticket_id, &secret_hash, &5_000u64);
-    client.list_for_resale(&owner, &ticket_id, &1_100i128);
+    client.list_for_resale(&owner, &ticket_id, &1_100i128, &None);
 
     let claim_err = client.try_claim_gift(&recipient, &ticket_id, &secret_bytes);
     assert_eq!(claim_err, Err(Ok(Error::GiftClaimNotFound)));
@@ -479,7 +479,7 @@ fn gift_claim_creation_cancels_an_existing_resale_listing() {
         &1_000i128,
     );
 
-    client.list_for_resale(&owner, &ticket_id, &1_100i128);
+    client.list_for_resale(&owner, &ticket_id, &1_100i128, &None);
 
     let secret_bytes = Bytes::from_array(&env, &[42u8; 32]);
     let secret_hash = env.crypto().sha256(&secret_bytes).to_bytes();
@@ -508,7 +508,7 @@ fn resale_listing_and_purchase_close_at_cutoff() {
     );
 
     env.ledger().set_timestamp(9_799);
-    client.list_for_resale(&seller, &ticket_id, &1_100i128);
+    client.list_for_resale(&seller, &ticket_id, &1_100i128, &None);
 
     env.ledger().set_timestamp(9_800);
     token_asset.mint(&buyer, &10_000i128);
@@ -531,7 +531,7 @@ fn cancel_resale_rejects_after_the_cutoff_boundary() {
     );
 
     env.ledger().set_timestamp(9_799);
-    client.list_for_resale(&seller, &ticket_id, &1_100i128);
+    client.list_for_resale(&seller, &ticket_id, &1_100i128, &None);
 
     env.ledger().set_timestamp(9_800);
     let cancel_err = client.try_cancel_resale(&seller, &ticket_id);
@@ -568,7 +568,7 @@ fn resale_is_closed_from_the_start_when_cutoff_exceeds_event_start() {
         &1_000i128,
     );
 
-    let list_err = client.try_list_for_resale(&seller, &ticket_id, &1_100i128);
+    let list_err = client.try_list_for_resale(&seller, &ticket_id, &1_100i128, &None);
     assert_eq!(list_err, Err(Ok(Error::ResaleClosed)));
 }
 
@@ -590,7 +590,7 @@ fn list_for_resale_after_cancel_succeeds_and_allows_purchase() {
     );
 
     // Initial listing
-    client.list_for_resale(&seller, &ticket_id, &1_100i128);
+    client.list_for_resale(&seller, &ticket_id, &1_100i128, &None);
     let ticket_listed = client.get_ticket(&ticket_id);
     assert_eq!(ticket_listed.status, TicketStatus::Resale);
     assert_eq!(ticket_listed.resale_price, 1_100i128);
@@ -602,7 +602,7 @@ fn list_for_resale_after_cancel_succeeds_and_allows_purchase() {
     assert_eq!(ticket_cancelled.resale_price, 0i128);
 
     // Re-list for resale with updated price
-    client.list_for_resale(&seller, &ticket_id, &1_150i128);
+    client.list_for_resale(&seller, &ticket_id, &1_150i128, &None);
     let ticket_relisted = client.get_ticket(&ticket_id);
     assert_eq!(ticket_relisted.status, TicketStatus::Resale);
     assert_eq!(ticket_relisted.resale_price, 1_150i128);
@@ -648,7 +648,7 @@ fn very_large_prices_near_i128_limits() {
     // i128::MAX / 10 * 12000 is still < i128::MAX, so it's fine.
 
     // We'll just verify the test runs for large prices.
-    let _ = client.try_list_for_resale(&owner, &ticket_id, &price);
+    let _ = client.try_list_for_resale(&owner, &ticket_id, &price, &None);
 }
 
 #[test]
@@ -666,7 +666,7 @@ fn buy_resale_where_seller_is_organizer() {
         &1000i128,
     );
 
-    client.list_for_resale(&organizer, &ticket_id, &1100i128);
+    client.list_for_resale(&organizer, &ticket_id, &1100i128, &None);
     token_asset.mint(&buyer, &10000i128);
 
     client.buy_resale(&buyer, &ticket_id);
@@ -693,7 +693,7 @@ fn consecutive_resales_of_same_ticket() {
         &1000i128,
     );
 
-    client.list_for_resale(&seller1, &ticket_id, &1100i128);
+    client.list_for_resale(&seller1, &ticket_id, &1100i128, &None);
     token_asset.mint(&buyer1, &10000i128);
     client.buy_resale(&buyer1, &ticket_id);
 
@@ -702,7 +702,7 @@ fn consecutive_resales_of_same_ticket() {
     assert_eq!(ticket1.resale_price, 0);
 
     // Second resale
-    client.list_for_resale(&buyer1, &ticket_id, &1200i128);
+    client.list_for_resale(&buyer1, &ticket_id, &1200i128, &None);
     token_asset.mint(&buyer2, &10000i128);
     client.buy_resale(&buyer2, &ticket_id);
 
@@ -727,7 +727,7 @@ fn cancel_resale_by_non_owner() {
         &1000i128,
     );
 
-    client.list_for_resale(&owner, &ticket_id, &1100i128);
+    client.list_for_resale(&owner, &ticket_id, &1100i128, &None);
     let result = client.try_cancel_resale(&non_owner, &ticket_id);
     assert_eq!(result, Err(Ok(Error::NotOwner)));
 }
@@ -783,11 +783,11 @@ fn resale_cap_boundary_with_rounding_truncates_down() {
         );
 
         // Cap + 1 must be rejected
-        let too_high = client.try_list_for_resale(&owner, &ticket_id, &(expected_cap + 1));
+        let too_high = client.try_list_for_resale(&owner, &ticket_id, &(expected_cap + 1), &None);
         assert_eq!(too_high, Err(Ok(Error::ResalePriceExceedsCap)));
 
         // Exactly at truncated cap must succeed
-        client.list_for_resale(&owner, &ticket_id, &expected_cap);
+        client.list_for_resale(&owner, &ticket_id, &expected_cap, &None);
         let ticket = client.get_ticket(&ticket_id);
         assert_eq!(ticket.status, TicketStatus::Resale);
         assert_eq!(ticket.resale_price, expected_cap);
@@ -813,7 +813,7 @@ fn create_gift_claim_on_resale_ticket_returns_status_to_valid_and_clears_price()
     );
 
     // List the ticket so it enters Resale status with a non-zero price.
-    client.list_for_resale(&owner, &ticket_id, &1_100i128);
+    client.list_for_resale(&owner, &ticket_id, &1_100i128, &None);
     let listed = client.get_ticket(&ticket_id);
     assert_eq!(listed.status, TicketStatus::Resale);
     assert_eq!(listed.resale_price, 1_100);
@@ -865,7 +865,7 @@ fn buy_resale_settles_in_per_event_payment_token() {
     );
 
     // List for resale at a price within the 120% cap.
-    client.list_for_resale(&seller, &ticket_id, &1_100i128);
+    client.list_for_resale(&seller, &ticket_id, &1_100i128, &None);
 
     // Fund the buyer with the per-event token and execute the resale.
     event_token_asset.mint(&buyer, &10_000i128);
@@ -958,7 +958,7 @@ fn test_quote_resale() {
     );
 
     // List for resale at 1100
-    client.list_for_resale(&seller, &ticket_id, &1_100i128);
+    client.list_for_resale(&seller, &ticket_id, &1_100i128, &None);
 
     // Quote resale matches buy_resale math:
     // price = 1100
@@ -1002,7 +1002,7 @@ fn test_math_overflow_in_resale_cap_and_royalty() {
 
     // list_for_resale must return MathOverflow error
     assert_eq!(
-        client.try_list_for_resale(&owner, &ticket_id, &100i128),
+        client.try_list_for_resale(&owner, &ticket_id, &100i128, &None),
         Err(Ok(Error::MathOverflow))
     );
 }
@@ -1021,4 +1021,51 @@ fn test_ticket_issued_event_fields() {
     let ticket = client.get_ticket(&ticket_id);
     assert_eq!(ticket.owner, owner);
     assert_eq!(ticket.tier, tier);
+}
+
+#[test]
+fn list_for_resale_rejects_a_listing_expiry_in_the_past() {
+    let (env, client, _token, _token_asset, _admin, organizer) = setup();
+    make_event(&env, &client, &organizer, 1);
+    let owner = Address::generate(&env);
+    let ticket_id = issue_sample_ticket(&env, &client, &organizer, 1, &owner, 1_000);
+
+    assert_eq!(
+        client.try_list_for_resale(&owner, &ticket_id, &1_100i128, &Some(0u64)),
+        Err(Ok(Error::InvalidExpiry))
+    );
+}
+
+#[test]
+fn an_expired_listing_returns_the_ticket_to_valid() {
+    let (env, client, _token, _token_asset, _admin, organizer) = setup();
+    make_event(&env, &client, &organizer, 1);
+    let owner = Address::generate(&env);
+    let ticket_id = issue_sample_ticket(&env, &client, &organizer, 1, &owner, 1_000);
+    client.list_for_resale(&owner, &ticket_id, &1_100i128, &Some(5_000u64));
+    assert_eq!(client.get_ticket(&ticket_id).status, TicketStatus::Resale);
+
+    env.ledger().set_timestamp(5_000);
+
+    // The listing expires and the ticket returns to Valid on the next read.
+    assert_eq!(client.get_ticket(&ticket_id).status, TicketStatus::Valid);
+    assert_eq!(client.get_ticket(&ticket_id).resale_price, 0);
+    assert_eq!(
+        client.try_buy_resale(&owner, &ticket_id),
+        Err(Ok(Error::NotForResale))
+    );
+}
+
+#[test]
+fn a_listing_without_an_expiry_does_not_auto_return() {
+    let (env, client, _token, _token_asset, _admin, organizer) = setup();
+    make_event(&env, &client, &organizer, 1);
+    let owner = Address::generate(&env);
+    let ticket_id = issue_sample_ticket(&env, &client, &organizer, 1, &owner, 1_000);
+    client.list_for_resale(&owner, &ticket_id, &1_100i128, &None);
+
+    env.ledger().set_timestamp(9_000);
+
+    assert_eq!(client.get_ticket(&ticket_id).status, TicketStatus::Resale);
+    assert_eq!(client.get_ticket(&ticket_id).resale_price, 1_100);
 }

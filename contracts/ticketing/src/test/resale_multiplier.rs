@@ -103,7 +103,7 @@ fn face_value_multiplier_permits_resale_at_face_value() {
         &1_000i128,
     );
 
-    client.list_for_resale(&buyer, &ticket_id, &1_000i128);
+    client.list_for_resale(&buyer, &ticket_id, &1_000i128, &None);
     let ticket = client.get_ticket(&ticket_id);
     assert_eq!(ticket.status, TicketStatus::Resale);
     assert_eq!(ticket.resale_price, 1_000);

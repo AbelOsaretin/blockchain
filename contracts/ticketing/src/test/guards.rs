@@ -147,7 +147,7 @@ fn terminal_tickets_reject_transitions_without_changing_state_or_balances() {
             Err(Ok(expected))
         );
         assert_eq!(
-            client.try_list_for_resale(&owner, &id, &1_100),
+            client.try_list_for_resale(&owner, &id, &1_100, &None),
             Err(Ok(expected))
         );
         assert_eq!(

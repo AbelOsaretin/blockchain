@@ -21,7 +21,7 @@ fn listed_ticket(
         &String::from_str(env, "A12"),
         &1_000i128,
     );
-    client.list_for_resale(&seller, &ticket_id, &1_200i128);
+    client.list_for_resale(&seller, &ticket_id, &1_200i128, &None);
     (seller, ticket_id)
 }
 

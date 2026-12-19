@@ -168,7 +168,7 @@ fn a_resale_purchase_clears_the_operator_approval() {
     let ticket_id = owned_ticket(&env, &client, &organizer, &seller);
 
     client.approve(&seller, &ticket_id, &operator);
-    client.list_for_resale(&seller, &ticket_id, &1_000);
+    client.list_for_resale(&seller, &ticket_id, &1_000, &None);
     client.buy_resale(&buyer, &ticket_id);
 
     assert_eq!(client.owner_of(&ticket_id), buyer);

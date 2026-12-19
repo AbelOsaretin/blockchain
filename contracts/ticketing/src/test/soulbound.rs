@@ -76,7 +76,7 @@ fn resale_listing_rejects_a_soulbound_ticket() {
     let (env, client, _token, _token_asset, _admin, organizer) = setup();
     let (owner, ticket_id) = soulbound_ticket(&env, &client, &organizer);
 
-    let result = client.try_list_for_resale(&owner, &ticket_id, &1_000i128);
+    let result = client.try_list_for_resale(&owner, &ticket_id, &1_000i128, &None);
     assert_eq!(result, Err(Ok(Error::NotTransferable)));
     assert_eq!(client.get_ticket(&ticket_id).status, TicketStatus::Valid);
 }

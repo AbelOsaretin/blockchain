@@ -15,7 +15,7 @@ fn buy_resale_publishes_ticket_resold_with_price_and_royalty() {
     let seller = Address::generate(&env);
     let buyer = Address::generate(&env);
     let ticket_id = issue_sample_ticket(&env, &client, &organizer, 1, &seller, 1_000);
-    client.list_for_resale(&seller, &ticket_id, &1_100);
+    client.list_for_resale(&seller, &ticket_id, &1_100, &None);
     token_asset.mint(&buyer, &10_000i128);
 
     client.buy_resale(&buyer, &ticket_id);
@@ -82,7 +82,7 @@ fn buy_resale_publishes_the_platform_fee_and_seller_net() {
     let seller = Address::generate(&env);
     let buyer = Address::generate(&env);
     let ticket_id = issue_sample_ticket(&env, &client, &organizer, 1, &seller, 1_000);
-    client.list_for_resale(&seller, &ticket_id, &1_100);
+    client.list_for_resale(&seller, &ticket_id, &1_100, &None);
     token_asset.mint(&buyer, &10_000i128);
     let seller_before = token.balance(&seller);
 

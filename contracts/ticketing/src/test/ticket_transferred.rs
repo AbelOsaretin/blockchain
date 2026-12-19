@@ -92,7 +92,7 @@ fn buy_resale_publishes_ticket_transferred_from_seller_to_buyer() {
     let seller = Address::generate(&env);
     let buyer = Address::generate(&env);
     let ticket_id = issue_sample_ticket(&env, &client, &organizer, 1, &seller, 1_000);
-    client.list_for_resale(&seller, &ticket_id, &1_100);
+    client.list_for_resale(&seller, &ticket_id, &1_100, &None);
     token_asset.mint(&buyer, &10_000i128);
 
     client.buy_resale(&buyer, &ticket_id);
@@ -111,7 +111,7 @@ fn accept_offer_publishes_ticket_transferred_from_seller_to_buyer() {
     let buyer = Address::generate(&env);
     token_asset.mint(&buyer, &900i128);
     let ticket_id = issue_sample_ticket(&env, &client, &organizer, 1, &seller, 1_000);
-    client.list_for_resale(&seller, &ticket_id, &1_000);
+    client.list_for_resale(&seller, &ticket_id, &1_000, &None);
     client.make_offer(&buyer, &ticket_id, &900);
 
     client.accept_offer(&seller, &ticket_id, &buyer);

@@ -118,11 +118,11 @@ proptest! {
         let cap = original_price * multiplier_bps as i128 / 10_000;
 
         // Listing above cap must be rejected
-        let too_high = client.try_list_for_resale(&seller, &ticket_id, &(cap + 1));
+        let too_high = client.try_list_for_resale(&seller, &ticket_id, &(cap + 1), &None);
         prop_assert_eq!(too_high, Err(Ok(Error::ResalePriceExceedsCap)));
 
         // Listing at cap must succeed
-        client.list_for_resale(&seller, &ticket_id, &cap);
+        client.list_for_resale(&seller, &ticket_id, &cap, &None);
         let ticket = client.get_ticket(&ticket_id);
         prop_assert_eq!(ticket.status, TicketStatus::Resale);
         prop_assert_eq!(ticket.resale_price, cap);
@@ -242,7 +242,7 @@ proptest! {
                     }
                 }
                 Action::ListResale => {
-                    let res = client.try_list_for_resale(&current_owner, &ticket_id, &resale_price);
+                    let res = client.try_list_for_resale(&current_owner, &ticket_id, &resale_price, &None);
                     match ticket_before.status {
                         TicketStatus::Valid | TicketStatus::Resale => {
                             prop_assert!(res.is_ok(), "Listing should succeed from Valid or Resale");

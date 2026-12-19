@@ -83,7 +83,7 @@ fn cancelled_event_blocks_listing_for_resale() {
     client.cancel_event(&organizer, &1);
 
     assert_eq!(
-        client.try_list_for_resale(&seller, &ticket_id, &1_100i128),
+        client.try_list_for_resale(&seller, &ticket_id, &1_100i128, &None),
         Err(Ok(Error::EventCancelled))
     );
 }
@@ -165,7 +165,7 @@ fn cancelled_event_blocks_settle_auction() {
     let bidder = Address::generate(&env);
     let tier = ga(&env);
     let ticket_id = issue_sample_ticket(&env, &client, &organizer, 1, &seller, 1_000);
-    client.list_for_resale(&seller, &ticket_id, &1_100i128);
+    client.list_for_resale(&seller, &ticket_id, &1_100i128, &None);
     client.start_auction(&seller, &ticket_id, &3600u64);
     client.place_bid(&bidder, &ticket_id, &1_200i128);
     client.cancel_event(&organizer, &1);

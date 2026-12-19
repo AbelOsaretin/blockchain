@@ -126,7 +126,7 @@ fn resale_purchase_moves_the_ticket_to_the_buyer() {
     let seller = Address::generate(&env);
     let buyer = Address::generate(&env);
     let ticket_id = issue_sample_ticket(&env, &client, &organizer, 1, &seller, 1_000);
-    client.list_for_resale(&seller, &ticket_id, &1_000i128);
+    client.list_for_resale(&seller, &ticket_id, &1_000i128, &None);
     token_asset.mint(&buyer, &10_000i128);
 
     client.buy_resale(&buyer, &ticket_id);

@@ -211,7 +211,7 @@ fn buying_a_resale_refreshes_the_ticket_ttl() {
         &String::from_str(&env, "unassigned"),
         &1_000i128,
     );
-    client.list_for_resale(&seller, &ticket_id, &1_100i128);
+    client.list_for_resale(&seller, &ticket_id, &1_100i128, &None);
     let buyer = Address::generate(&env);
     token_asset.mint(&buyer, &10_000i128);
 

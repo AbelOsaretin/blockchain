@@ -575,7 +575,7 @@ fn list_for_resale_requires_auth() {
         client,
         &owner,
         "list_for_resale",
-        client.try_list_for_resale(&owner, &ticket_id, &1_100i128)
+        client.try_list_for_resale(&owner, &ticket_id, &1_100i128, &None)
     );
 }
 
@@ -585,7 +585,7 @@ fn cancel_resale_requires_auth() {
     make_event(&env, &client, &organizer, 1);
     let owner = Address::generate(&env);
     let ticket_id = issue_sample_ticket(&env, &client, &organizer, 1, &owner, 1_000);
-    client.list_for_resale(&owner, &ticket_id, &1_100i128);
+    client.list_for_resale(&owner, &ticket_id, &1_100i128, &None);
 
     assert_requires_auth!(
         env,
@@ -603,7 +603,7 @@ fn buy_resale_requires_auth() {
     let seller = Address::generate(&env);
     let buyer = Address::generate(&env);
     let ticket_id = issue_sample_ticket(&env, &client, &organizer, 1, &seller, 1_000);
-    client.list_for_resale(&seller, &ticket_id, &1_100i128);
+    client.list_for_resale(&seller, &ticket_id, &1_100i128, &None);
     token_asset.mint(&buyer, &10_000i128);
 
     assert_requires_auth!(

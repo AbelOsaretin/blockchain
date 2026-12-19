@@ -166,7 +166,7 @@ fn a_running_auction_blocks_transfers_fixed_price_sales_listings_and_gifts() {
         Err(Ok(Error::AuctionActive))
     );
     assert_eq!(
-        client.try_list_for_resale(&seller, &ticket_id, &1_000),
+        client.try_list_for_resale(&seller, &ticket_id, &1_000, &None),
         Err(Ok(Error::AuctionActive))
     );
     assert_eq!(
@@ -245,7 +245,7 @@ fn a_fixed_price_listing_cannot_be_turned_into_an_auction() {
     make_event(&env, &client, &organizer, 1);
     let seller = Address::generate(&env);
     let ticket_id = issue_sample_ticket(&env, &client, &organizer, 1, &seller, 1_000);
-    client.list_for_resale(&seller, &ticket_id, &1_000);
+    client.list_for_resale(&seller, &ticket_id, &1_000, &None);
 
     assert_eq!(
         client.try_start_auction(&seller, &ticket_id, &500, &AUCTION_END),
