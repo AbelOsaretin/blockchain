@@ -5,6 +5,8 @@
 //! and zero turns re-entry off.
 
 use super::*;
+use soroban_sdk::testutils::Events as _;
+use soroban_sdk::Event as _;
 
 /// Issues a ticket on an existing event and checks it in.
 fn issue_and_check_in(env: &Env, client: &TicketingContractClient, organizer: &Address) -> u64 {
@@ -147,4 +149,31 @@ fn signer_from_different_event_cannot_pass_out() {
         client.try_pass_out(&gate, &ticket_id),
         Err(Ok(Error::NotOrganizer))
     );
+}
+
+// Issue #744: indexers track re-entry through the `TicketPassedOut` event.
+
+#[test]
+fn pass_out_publishes_ticket_passed_out() {
+    let (env, client, _token, _token_asset, _admin, organizer) = setup();
+    make_event(&env, &client, &organizer, 1);
+    client.set_event_max_reentries(&organizer, &1, &2u32);
+    let ticket_id = issue_and_check_in(&env, &client, &organizer);
+
+    client.pass_out(&organizer, &ticket_id);
+
+    let expected = TicketPassedOut {
+        ticket_id,
+        organizer: organizer.clone(),
+        reentry_count: 1,
+    }
+    .to_xdr(&env, &client.address);
+    let published = env
+        .events()
+        .all()
+        .events()
+        .iter()
+        .filter(|event| **event == expected)
+        .count();
+    assert_eq!(published, 1);
 }
